@@ -6,7 +6,10 @@ import {
   SyncQueueEntry,
   StorageStats,
   SyncProgressInfo,
+  OfflineCourseTest,
+  OfflineTestAttempt,
 } from '@/services/offlineLibraryService';
+import { OfflineCourseTestService } from '@/services/offlineCourseTestService';
 import { toast } from 'sonner';
 
 export function useOfflineLibrary() {
@@ -16,6 +19,8 @@ export function useOfflineLibrary() {
   const [catalog, setCatalog] = useState<LibraryCatalogItem[]>([]);
   const [syncedCourses, setSyncedCourses] = useState<SyncedOfflineCourse[]>([]);
   const [syncQueue, setSyncQueue] = useState<SyncQueueEntry[]>([]);
+  const [offlineTests, setOfflineTests] = useState<OfflineCourseTest[]>([]);
+  const [offlineAttempts, setOfflineAttempts] = useState<OfflineTestAttempt[]>([]);
   const [storageStats, setStorageStats] = useState<StorageStats>({
     syncedCount: 0,
     totalStoredBytes: 0,
@@ -27,15 +32,19 @@ export function useOfflineLibrary() {
   const isRefreshingRef = useRef(false);
 
   const loadLocalState = useCallback(async () => {
-    const [synced, queue, stats] = await Promise.all([
+    const [synced, queue, stats, tests, attempts] = await Promise.all([
       OfflineLibraryService.getSyncedCourses(),
       OfflineLibraryService.getSyncQueue(),
       OfflineLibraryService.getStorageStats(),
+      OfflineLibraryService.getOfflineTests(),
+      OfflineLibraryService.getOfflineAttempts(),
     ]);
     setSyncedCourses(synced);
     setSyncQueue(queue);
     setStorageStats(stats);
-    return { synced, queue };
+    setOfflineTests(tests);
+    setOfflineAttempts(attempts);
+    return { synced, queue, tests, attempts };
   }, []);
 
   const refreshLibrary = useCallback(
@@ -53,9 +62,12 @@ export function useOfflineLibrary() {
         setUsingCachedCatalog(fromCache);
 
         if (options?.runAutoSync && !fromCache && navigator.onLine) {
-          const result = await OfflineLibraryService.syncPendingAndUpdates(items, (info) => {
-            setActiveSyncMap((prev) => ({ ...prev, [info.courseId]: info }));
-          });
+          const [result, attemptsSynced] = await Promise.all([
+            OfflineLibraryService.syncPendingAndUpdates(items, (info) => {
+              setActiveSyncMap((prev) => ({ ...prev, [info.courseId]: info }));
+            }),
+            OfflineLibraryService.syncPendingAttempts(),
+          ]);
 
           setActiveSyncMap({});
           await loadLocalState();
@@ -68,6 +80,10 @@ export function useOfflineLibrary() {
             );
           } else if (!options?.silent && result.failedCount > 0) {
             toast.error(`${result.failedCount} course(s) could not be synced`);
+          }
+
+          if (attemptsSynced > 0) {
+            toast.success(`Synced ${attemptsSynced} offline test attempt(s)`);
           }
         }
       } catch (error) {
@@ -88,14 +104,14 @@ export function useOfflineLibrary() {
 
     const handleOnline = () => {
       setIsOnline(true);
-      toast.info('Back online — checking offline courses for sync...');
+      toast.info('Back online — checking offline courses & test results for sync...');
       refreshLibrary({ runAutoSync: true, silent: false });
     };
 
     const handleOffline = () => {
       setIsOnline(false);
       setUsingCachedCatalog(true);
-      toast.info('You are offline. Synced courses remain available.');
+      toast.info('You are offline. Synced courses and offline tests remain available.');
     };
 
     window.addEventListener('online', handleOnline);
@@ -138,8 +154,53 @@ export function useOfflineLibrary() {
     [loadLocalState]
   );
 
+  const syncCourseWithTest = useCallback(
+    async (
+      item: LibraryCatalogItem,
+      options?: { preferAI?: boolean; difficulty?: 'beginner' | 'intermediate' | 'advanced' }
+    ) => {
+      if (!navigator.onLine) {
+        await OfflineLibraryService.queueForSync(item);
+        await loadLocalState();
+        toast.info(`"${item.title}" queued to sync course & test when online.`);
+        return null;
+      }
+
+      try {
+        setActiveSyncMap((prev) => ({
+          ...prev,
+          [item.id]: {
+            courseId: item.id,
+            title: item.title,
+            progress: 25,
+            stage: 'downloading_file',
+          },
+        }));
+
+        const result = await OfflineCourseTestService.syncCourseWithOfflineTest(item, options);
+        await loadLocalState();
+        toast.success(
+          result.offlineTest
+            ? `"${item.title}" & offline test synced!`
+            : `"${item.title}" synced offline!`
+        );
+        return result;
+      } catch (error) {
+        toast.error(error instanceof Error ? error.message : 'Failed to sync course & test');
+        return null;
+      } finally {
+        setActiveSyncMap((prev) => {
+          const next = { ...prev };
+          delete next[item.id];
+          return next;
+        });
+      }
+    },
+    [loadLocalState]
+  );
+
   const syncCoursesBatch = useCallback(
-    async (items: LibraryCatalogItem[]) => {
+    async (items: LibraryCatalogItem[], includeTests = false) => {
       if (items.length === 0) {
         toast.info('All courses in this list are already synced.');
         return;
@@ -161,9 +222,22 @@ export function useOfflineLibrary() {
       try {
         for (const item of items) {
           try {
-            await OfflineLibraryService.syncCourse(item, (info) => {
-              setActiveSyncMap((prev) => ({ ...prev, [info.courseId]: info }));
-            });
+            if (includeTests) {
+              setActiveSyncMap((prev) => ({
+                ...prev,
+                [item.id]: {
+                  courseId: item.id,
+                  title: item.title,
+                  progress: 40,
+                  stage: 'downloading_file',
+                },
+              }));
+              await OfflineCourseTestService.syncCourseWithOfflineTest(item, { preferAI: false });
+            } else {
+              await OfflineLibraryService.syncCourse(item, (info) => {
+                setActiveSyncMap((prev) => ({ ...prev, [info.courseId]: info }));
+              });
+            }
             successCount++;
           } catch {
             failCount++;
@@ -178,7 +252,11 @@ export function useOfflineLibrary() {
         await loadLocalState();
 
         if (successCount > 0 && failCount === 0) {
-          toast.success(`Successfully synced ${successCount} course${successCount > 1 ? 's' : ''} for offline use!`);
+          toast.success(
+            `Synced ${successCount} course${successCount > 1 ? 's' : ''}${
+              includeTests ? ' with offline tests' : ''
+            }!`
+          );
         } else if (successCount > 0) {
           toast.warning(`Synced ${successCount} course(s); ${failCount} failed.`);
         } else {
@@ -190,6 +268,79 @@ export function useOfflineLibrary() {
     },
     [loadLocalState]
   );
+
+  const generateOfflineTestForCourse = useCallback(
+    async (params: {
+      course: LibraryCatalogItem | SyncedOfflineCourse;
+      difficulty?: 'beginner' | 'intermediate' | 'advanced';
+      mcqCount?: number;
+      timeLimitMinutes?: number;
+      preferAI?: boolean;
+    }) => {
+      try {
+        const test =
+          params.preferAI && navigator.onLine
+            ? await OfflineCourseTestService.generateAndCacheCourseTest({
+                course: params.course,
+                difficulty: params.difficulty,
+                preferAI: true,
+              })
+            : await OfflineCourseTestService.generateOfflineTestFromMaterial({
+                course: params.course,
+                difficulty: params.difficulty,
+                mcqCount: params.mcqCount,
+                timeLimitMinutes: params.timeLimitMinutes,
+              });
+
+        await loadLocalState();
+        toast.success(
+          `Offline test ready (${test.sections.sectionA.length} MCQs${
+            test.sections.sectionB.length ? `, ${test.sections.sectionB.length} Short Answer` : ''
+          })`
+        );
+        return test;
+      } catch (error) {
+        toast.error(error instanceof Error ? error.message : 'Failed to build offline test');
+        return null;
+      }
+    },
+    [loadLocalState]
+  );
+
+  const deleteOfflineTest = useCallback(
+    async (testId: string) => {
+      await OfflineLibraryService.deleteOfflineTest(testId);
+      await loadLocalState();
+      toast.success('Offline test deleted');
+    },
+    [loadLocalState]
+  );
+
+  const recordOfflineAttempt = useCallback(
+    async (attempt: OfflineTestAttempt) => {
+      await OfflineLibraryService.saveOfflineAttempt(attempt);
+      if (navigator.onLine) {
+        await OfflineLibraryService.syncPendingAttempts();
+      }
+      await loadLocalState();
+    },
+    [loadLocalState]
+  );
+
+  const syncPendingAttempts = useCallback(async () => {
+    if (!navigator.onLine) {
+      toast.info('Connect to the internet to sync offline test results.');
+      return 0;
+    }
+    const count = await OfflineLibraryService.syncPendingAttempts();
+    await loadLocalState();
+    if (count > 0) {
+      toast.success(`Synced ${count} offline test result(s)`);
+    } else {
+      toast.info('All offline test results are already synced.');
+    }
+    return count;
+  }, [loadLocalState]);
 
   const removeSyncedCourse = useCallback(
     async (id: string, title?: string) => {
@@ -271,6 +422,8 @@ export function useOfflineLibrary() {
     catalog,
     syncedCourses,
     syncQueue,
+    offlineTests,
+    offlineAttempts,
     storageStats,
     isLoading,
     isSyncingAll,
@@ -278,7 +431,12 @@ export function useOfflineLibrary() {
     usingCachedCatalog,
     refreshLibrary,
     syncSingleCourse,
+    syncCourseWithTest,
     syncCoursesBatch,
+    generateOfflineTestForCourse,
+    deleteOfflineTest,
+    recordOfflineAttempt,
+    syncPendingAttempts,
     removeSyncedCourse,
     removeFromQueue,
     toggleBookmark,

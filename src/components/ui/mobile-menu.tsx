@@ -52,6 +52,11 @@ const MobileMenu = ({ mainLinks }: MobileMenuProps) => {
       icon: FileText
     },
     {
+      name: 'Offline Courses & Tests',
+      path: '/cbt/offline-courses',
+      icon: BookOpen
+    },
+    {
       name: 'Offline Library',
       path: '/cbt/library',
       icon: Library

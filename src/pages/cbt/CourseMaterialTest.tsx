@@ -15,6 +15,7 @@ import LaTeXText from '@/components/ui/latex-text';
 import StudentDocumentUpload from '@/components/cbt/StudentDocumentUpload';
 import { useIsMobile } from '@/hooks/use-mobile';
 import { OfflineLibraryService } from '@/services/offlineLibraryService';
+import { OfflineCourseTestService } from '@/services/offlineCourseTestService';
 
 interface CourseMaterial {
   id: string;
@@ -139,6 +140,35 @@ const CourseMaterialTest = () => {
     setSearchResults({ materials: [], hasSearched: false });
 
     try {
+      if (!isOnline()) {
+        const localMatches = await OfflineLibraryService.searchLocalCatalog(
+          [searchQuery, courseCode, courseTitle].filter(Boolean).join(' ')
+        );
+        const materials: CourseMaterial[] = localMatches
+          .filter((m) => m.source === 'course_material' || m.source === 'local_upload')
+          .map((m) => ({
+            id: m.id,
+            course_name: m.course_name || m.title,
+            course_code: m.course_code || 'COURSE',
+            course_title: m.course_title || m.title,
+            institution: m.institution || undefined,
+            department: m.department || undefined,
+            file_content: m.file_content || undefined,
+            file_url: m.file_url,
+          }));
+
+        setSearchResults({ materials, hasSearched: true });
+        if (materials.length === 0) {
+          toast.info('No synced offline courses matched your search');
+        } else if (materials.length === 1) {
+          setFoundMaterial(materials[0]);
+          toast.success('Loaded synced course offline!');
+        } else {
+          toast.success(`Found ${materials.length} offline courses`);
+        }
+        return;
+      }
+
       let query = supabase.from('course_materials').select('*');
       const searchTerms: string[] = [];
       
@@ -173,7 +203,27 @@ const CourseMaterialTest = () => {
       }
     } catch (error) {
       console.error('Search error:', error);
-      toast.error('Failed to search for course materials');
+      const localFallback = await OfflineLibraryService.searchLocalCatalog(
+        [searchQuery, courseCode, courseTitle].filter(Boolean).join(' ')
+      );
+      if (localFallback.length > 0) {
+        const materials: CourseMaterial[] = localFallback
+          .filter((m) => m.source === 'course_material' || m.source === 'local_upload')
+          .map((m) => ({
+            id: m.id,
+            course_name: m.course_name || m.title,
+            course_code: m.course_code || 'COURSE',
+            course_title: m.course_title || m.title,
+            institution: m.institution || undefined,
+            department: m.department || undefined,
+            file_content: m.file_content || undefined,
+            file_url: m.file_url,
+          }));
+        setSearchResults({ materials, hasSearched: true });
+        toast.info(`Loaded ${materials.length} cached offline course(s)`);
+      } else {
+        toast.error('Failed to search for course materials');
+      }
     } finally {
       setIsSearching(false);
     }
@@ -185,7 +235,7 @@ const CourseMaterialTest = () => {
     toast.success('Course selected!');
   };
 
-  const handleGenerateQuestions = async () => {
+  const handleGenerateQuestions = async (forceOffline = false) => {
     if (!foundMaterial?.file_content) {
       toast.error('No document content available');
       return;
@@ -193,25 +243,47 @@ const CourseMaterialTest = () => {
 
     setIsGenerating(true);
     try {
-      const { data, error } = await supabase.functions.invoke('generate-pdf-questions', {
-        body: {
-          course_name: foundMaterial.course_name,
-          course_code: foundMaterial.course_code,
-          course_title: foundMaterial.course_title,
-          pdf_content: foundMaterial.file_content,
-          difficulty
-        }
+      const nowIso = new Date().toISOString();
+      const catalogItem = {
+        id: foundMaterial.id,
+        source: 'course_material' as const,
+        title: foundMaterial.course_name || foundMaterial.course_title,
+        course_name: foundMaterial.course_name,
+        course_code: foundMaterial.course_code,
+        course_title: foundMaterial.course_title,
+        institution: foundMaterial.institution || null,
+        department: foundMaterial.department || null,
+        file_url: foundMaterial.file_url || '',
+        file_content: foundMaterial.file_content,
+        created_at: nowIso,
+        updated_at: nowIso,
+      };
+
+      const offlineTest = await OfflineCourseTestService.generateAndCacheCourseTest({
+        course: catalogItem,
+        difficulty: difficulty as 'beginner' | 'intermediate' | 'advanced',
+        preferAI: !forceOffline && isOnline(),
       });
-      if (error) throw error;
-      if (data.success) {
-        setGeneratedQuestions(data);
-        toast.success('Questions generated successfully!');
-      } else {
-        toast.error(data.error || 'Failed to generate questions');
-      }
+
+      setGeneratedQuestions({
+        questions: '',
+        question_type: offlineTest.question_type,
+        sections: offlineTest.sections,
+        course: {
+          course_name: offlineTest.course_name,
+          course_code: offlineTest.course_code,
+          course_title: offlineTest.course_title,
+        },
+      });
+
+      toast.success(
+        offlineTest.generationSource === 'ai'
+          ? 'Questions generated & saved for offline use!'
+          : 'Offline test generated from course material!'
+      );
     } catch (error) {
       console.error('Generation error:', error);
-      toast.error('Failed to generate questions');
+      toast.error(error instanceof Error ? error.message : 'Failed to generate questions');
     } finally {
       setIsGenerating(false);
     }
@@ -300,10 +372,16 @@ const CourseMaterialTest = () => {
                 <p className="text-sm text-muted-foreground hidden sm:block">Generate questions from class PDFs</p>
               </div>
             </div>
-            <Button variant="outline" size="sm" onClick={() => navigate('/cbt/library')} className="flex-shrink-0 gap-1.5">
-              <LibraryIcon className="h-4 w-4" />
-              <span className="hidden sm:inline">Offline Library</span>
-            </Button>
+            <div className="flex items-center gap-2 flex-shrink-0">
+              <Button variant="outline" size="sm" onClick={() => navigate('/cbt/offline-courses')} className="gap-1.5">
+                <GraduationCap className="h-4 w-4" />
+                <span className="hidden sm:inline">Offline Courses</span>
+              </Button>
+              <Button variant="outline" size="sm" onClick={() => navigate('/cbt/library')} className="gap-1.5">
+                <LibraryIcon className="h-4 w-4" />
+                <span className="hidden sm:inline">Offline Library</span>
+              </Button>
+            </div>
           </div>
 
           {/* Loading state */}
@@ -482,8 +560,8 @@ const CourseMaterialTest = () => {
                               <Download className="h-4 w-4 mr-2" />Download
                             </Button>
                           )}
-                          <Button onClick={handleGenerateQuestions} className="flex-1" size={isMobile ? "default" : "lg"} disabled={isGenerating}>
-                            {isGenerating ? (<><Loader2 className="h-4 w-4 mr-2 animate-spin" />Generating...</>) : (<><GraduationCap className="h-4 w-4 mr-2" />Generate Questions</>)}
+                          <Button onClick={() => handleGenerateQuestions(false)} className="flex-1" size={isMobile ? "default" : "lg"} disabled={isGenerating}>
+                            {isGenerating ? (<><Loader2 className="h-4 w-4 mr-2 animate-spin" />Generating...</>) : (<><GraduationCap className="h-4 w-4 mr-2" />{isOnline() ? 'Generate Questions' : 'Generate Offline Test'}</>)}
                           </Button>
                         </div>
                       </CardContent>

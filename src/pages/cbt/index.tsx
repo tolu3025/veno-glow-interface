@@ -118,6 +118,22 @@ const CBTIndex = () => {
             </Button>
 
             <Button
+              onClick={() => navigate('/cbt/offline-courses')}
+              variant="outline"
+              className="w-full justify-start h-auto p-4 border hover:scale-[1.01] transition-all"
+            >
+              <div className="flex items-center gap-3 w-full">
+                <div className="p-2 bg-teal-100 dark:bg-teal-900/30 rounded-lg">
+                  <GraduationCap size={18} className="text-teal-600 dark:text-teal-400" />
+                </div>
+                <div className="text-left">
+                  <p className="font-medium text-sm">Offline Courses &amp; Tests</p>
+                  <p className="text-xs text-muted-foreground">Study course reps&apos; materials &amp; take timed CBT tests offline</p>
+                </div>
+              </div>
+            </Button>
+
+            <Button
               onClick={() => navigate('/cbt/library')}
               variant="outline"
               className="w-full justify-start h-auto p-4 border hover:scale-[1.01] transition-all"

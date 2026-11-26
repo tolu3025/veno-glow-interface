@@ -384,6 +384,15 @@ const Library = () => {
           <Button
             variant="outline"
             size="sm"
+            onClick={() => navigate("/cbt/offline-courses")}
+            className="flex-1 md:flex-initial"
+          >
+            <GraduationCap className="h-4 w-4 mr-1.5" />
+            Offline Courses &amp; Tests
+          </Button>
+          <Button
+            variant="outline"
+            size="sm"
             onClick={() => setAddLocalOpen(true)}
             className="flex-1 md:flex-initial"
           >

@@ -63,12 +63,73 @@ export interface SyncProgressInfo {
   error?: string;
 }
 
+export interface OfflineMCQQuestion {
+  id: number;
+  question: string;
+  options: string[];
+  correctAnswer: number;
+  explanation?: string;
+  type: string;
+}
+
+export interface OfflineShortAnswerQuestion {
+  id: number;
+  question: string;
+  expectedAnswer: string;
+  type: string;
+}
+
+export interface OfflineEssayQuestion {
+  id: number;
+  question: string;
+  keyPoints: string;
+  type: string;
+}
+
+export interface OfflineCourseTest {
+  id: string;
+  courseId: string;
+  course_name: string;
+  course_code: string;
+  course_title: string;
+  institution?: string | null;
+  department?: string | null;
+  difficulty: 'beginner' | 'intermediate' | 'advanced';
+  question_type: 'mcq' | 'essay' | 'legacy';
+  generationSource: 'ai' | 'offline_engine';
+  timeLimitMinutes: number;
+  sections: {
+    sectionA: OfflineMCQQuestion[];
+    sectionB: OfflineShortAnswerQuestion[];
+    sectionC: OfflineEssayQuestion[];
+  };
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface OfflineTestAttempt {
+  id: string;
+  testId: string;
+  courseId: string;
+  courseCode: string;
+  courseName: string;
+  score: number;
+  totalQuestions: number;
+  percentage: number;
+  timeTakenSeconds: number;
+  answers: Record<string, number | string>;
+  completedAt: string;
+  syncStatus: 'pending' | 'synced';
+}
+
 const DB_NAME = 'veno_offline_library_db';
-const DB_VERSION = 1;
+const DB_VERSION = 2;
 const STORE_COURSES = 'courses';
 const STORE_CATALOG = 'catalog_cache';
 const STORE_QUEUE = 'sync_queue';
 const STORE_META = 'meta';
+const STORE_TESTS = 'offline_tests';
+const STORE_ATTEMPTS = 'offline_test_attempts';
 
 const META_LAST_CATALOG_SYNC = 'last_catalog_sync_at';
 const META_LAST_COURSE_SYNC = 'last_course_sync_at';
@@ -101,6 +162,19 @@ function openLibraryDB(): Promise<IDBDatabase> {
 
       if (!db.objectStoreNames.contains(STORE_META)) {
         db.createObjectStore(STORE_META, { keyPath: 'key' });
+      }
+
+      if (!db.objectStoreNames.contains(STORE_TESTS)) {
+        const testStore = db.createObjectStore(STORE_TESTS, { keyPath: 'id' });
+        testStore.createIndex('courseId', 'courseId', { unique: false });
+        testStore.createIndex('updatedAt', 'updatedAt', { unique: false });
+      }
+
+      if (!db.objectStoreNames.contains(STORE_ATTEMPTS)) {
+        const attemptStore = db.createObjectStore(STORE_ATTEMPTS, { keyPath: 'id' });
+        attemptStore.createIndex('testId', 'testId', { unique: false });
+        attemptStore.createIndex('courseId', 'courseId', { unique: false });
+        attemptStore.createIndex('syncStatus', 'syncStatus', { unique: false });
       }
     };
 
@@ -682,5 +756,116 @@ export class OfflineLibraryService {
       lastCatalogSyncAt,
       lastCourseSyncAt,
     };
+  }
+
+  /**
+   * Search cached catalog and synced courses offline (used when offline or DB unreachable).
+   */
+  static async searchLocalCatalog(queryText: string): Promise<LibraryCatalogItem[]> {
+    const [catalog, synced] = await Promise.all([
+      idbGetAll<LibraryCatalogItem>(STORE_CATALOG),
+      this.getSyncedCourses(),
+    ]);
+
+    const merged = new Map<string, LibraryCatalogItem>();
+    for (const item of catalog) merged.set(item.id, item);
+    for (const s of synced) {
+      const existing = merged.get(s.id);
+      merged.set(s.id, existing ? { ...existing, file_content: s.file_content || existing.file_content } : s);
+    }
+
+    const q = queryText.trim().toLowerCase();
+    const all = Array.from(merged.values());
+    if (!q) return all;
+
+    return all.filter((item) => {
+      const haystack = [
+        item.title,
+        item.course_name,
+        item.course_code,
+        item.course_title,
+        item.subject,
+        item.department,
+        item.institution,
+        item.school,
+      ]
+        .filter(Boolean)
+        .join(' ')
+        .toLowerCase();
+      return haystack.includes(q);
+    });
+  }
+
+  // --- Offline Course Tests ---
+
+  static async saveOfflineTest(test: OfflineCourseTest): Promise<OfflineCourseTest> {
+    await idbPut(STORE_TESTS, test);
+    return test;
+  }
+
+  static async getOfflineTests(courseId?: string): Promise<OfflineCourseTest[]> {
+    const all = await idbGetAll<OfflineCourseTest>(STORE_TESTS);
+    const filtered = courseId ? all.filter((t) => t.courseId === courseId) : all;
+    return filtered.sort((a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime());
+  }
+
+  static async getOfflineTestById(testId: string): Promise<OfflineCourseTest | undefined> {
+    return idbGet<OfflineCourseTest>(STORE_TESTS, testId);
+  }
+
+  static async deleteOfflineTest(testId: string): Promise<void> {
+    await idbDelete(STORE_TESTS, testId);
+  }
+
+  // --- Offline Test Attempts & Sync ---
+
+  static async saveOfflineAttempt(attempt: OfflineTestAttempt): Promise<OfflineTestAttempt> {
+    await idbPut(STORE_ATTEMPTS, attempt);
+    return attempt;
+  }
+
+  static async getOfflineAttempts(courseId?: string): Promise<OfflineTestAttempt[]> {
+    const all = await idbGetAll<OfflineTestAttempt>(STORE_ATTEMPTS);
+    const filtered = courseId ? all.filter((a) => a.courseId === courseId) : all;
+    return filtered.sort((a, b) => new Date(b.completedAt).getTime() - new Date(a.completedAt).getTime());
+  }
+
+  static async syncPendingAttempts(): Promise<number> {
+    if (!isOnline()) return 0;
+
+    const { data: { user } } = await supabase.auth.getUser();
+    if (!user) return 0;
+
+    const attempts = await this.getOfflineAttempts();
+    const pending = attempts.filter((a) => a.syncStatus === 'pending');
+    if (pending.length === 0) return 0;
+
+    let syncedCount = 0;
+
+    for (const attempt of pending) {
+      try {
+        const { error } = await supabase.from('test_attempts').insert({
+          test_id: null,
+          user_id: user.id,
+          participant_email: user.email || null,
+          participant_name: user.user_metadata?.full_name || user.email?.split('@')[0] || 'Student',
+          score: attempt.score,
+          total_questions: attempt.totalQuestions,
+          time_taken: attempt.timeTakenSeconds,
+          completed_at: attempt.completedAt,
+          subject: `${attempt.courseCode} - ${attempt.courseName}`,
+          disqualified: false,
+        });
+
+        if (!error) {
+          await idbPut(STORE_ATTEMPTS, { ...attempt, syncStatus: 'synced' });
+          syncedCount++;
+        }
+      } catch (err) {
+        console.warn('Failed to sync offline attempt:', err);
+      }
+    }
+
+    return syncedCount;
   }
 }

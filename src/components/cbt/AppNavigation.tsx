@@ -61,6 +61,12 @@ const AppNavigation = () => {
       highlight: true
     },
     {
+      name: "Offline Courses",
+      path: "/cbt/offline-courses",
+      icon: <BookOpen size={18} />,
+      authRequired: false,
+    },
+    {
       name: "Library",
       path: "/cbt/library",
       icon: <Library size={18} />,
@@ -105,7 +111,13 @@ const AppNavigation = () => {
       return;
     }
     
-    if (isOffline && path !== '/cbt?tab=quiz' && path !== '/cbt/library') {
+    if (
+      isOffline &&
+      path !== '/cbt?tab=quiz' &&
+      path !== '/cbt/library' &&
+      path !== '/cbt/offline-courses' &&
+      path !== '/cbt/course-material-test'
+    ) {
       toast({
         title: "Limited Functionality",
         description: "Some features may not work while offline",

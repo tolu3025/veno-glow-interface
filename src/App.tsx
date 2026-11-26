@@ -30,6 +30,7 @@ import TakeTestByCode from "./pages/cbt/TakeTestByCode";
 import ManageTest from "./pages/cbt/ManageTest";
 import Analytics from "./pages/cbt/Analytics";
 import Library from "./pages/cbt/Library";
+import OfflineCourses from "./pages/cbt/OfflineCourses";
 import Leaderboard from "./pages/cbt/Leaderboard";
 import JambMode from "./pages/cbt/JambMode";
 import JambChallengeLeaderboard from "./pages/cbt/JambChallengeLeaderboard";
@@ -234,6 +235,7 @@ const AppRoutes = () => {
           {/* Public routes that don't require authentication */}
           <Route path="/" element={<PWARootRedirect />} />
           <Route path="/cbt/library" element={<Library />} />
+          <Route path="/cbt/offline-courses" element={<OfflineCourses />} />
           <Route path="/pricing" element={<Pricing />} />
           <Route path="/marketplace" element={<MarketplacePage />} />
           <Route path="/orders" element={

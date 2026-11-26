@@ -20,6 +20,7 @@ import JambMode from "@/pages/cbt/JambMode";
 import AiCreateTest from "@/pages/cbt/AiCreateTest";
 import PastQuestions from "@/pages/cbt/PastQuestions";
 import Library from "@/pages/cbt/Library";
+import OfflineCourses from "@/pages/cbt/OfflineCourses";
 import StreakChallenge from "@/pages/cbt/StreakChallenge";
 import StreakChallengeLeaderboard from "@/pages/cbt/StreakChallengeLeaderboard";
 import JambChallengeLeaderboard from "@/pages/cbt/JambChallengeLeaderboard";
@@ -117,6 +118,10 @@ export const routes = [
   {
     path: "/cbt/library",
     element: <Library />,
+  },
+  {
+    path: "/cbt/offline-courses",
+    element: <OfflineCourses />,
   },
   {
     path: "/cbt/streak-challenge",
