@@ -1,7 +1,7 @@
 import { useNavigate } from "react-router-dom";
 import { motion } from "framer-motion";
 import { Button } from "@/components/ui/button";
-import { ArrowLeft, GraduationCap, BookOpen, PlusCircle, FileUp, Trophy } from "lucide-react";
+import { ArrowLeft, GraduationCap, BookOpen, PlusCircle, FileUp, Trophy, Library } from "lucide-react";
 
 const CBTIndex = () => {
   const navigate = useNavigate();
@@ -113,6 +113,22 @@ const CBTIndex = () => {
                 <div className="text-left">
                   <p className="font-medium text-sm">Course Material Test</p>
                   <p className="text-xs text-muted-foreground">Upload material and generate tests with AI</p>
+                </div>
+              </div>
+            </Button>
+
+            <Button
+              onClick={() => navigate('/cbt/library')}
+              variant="outline"
+              className="w-full justify-start h-auto p-4 border hover:scale-[1.01] transition-all"
+            >
+              <div className="flex items-center gap-3 w-full">
+                <div className="p-2 bg-emerald-100 dark:bg-emerald-900/30 rounded-lg">
+                  <Library size={18} className="text-emerald-600 dark:text-emerald-400" />
+                </div>
+                <div className="text-left">
+                  <p className="font-medium text-sm">Offline Course Library</p>
+                  <p className="text-xs text-muted-foreground">Sync courses and past questions for offline reading</p>
                 </div>
               </div>
             </Button>

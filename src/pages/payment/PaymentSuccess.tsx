@@ -1,43 +1,94 @@
 import React, { useEffect, useState } from 'react';
-import { CheckCircle, ArrowLeft, Calendar, CreditCard, Tag, Printer } from 'lucide-react';
+import { CheckCircle, ArrowLeft, Calendar, CreditCard, Tag, Printer, Loader2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { Card, CardContent } from '@/components/ui/card';
 import { Separator } from '@/components/ui/separator';
 import { supabase } from '@/integrations/supabase/client';
-import { BillingService } from '@/services/billingService';
+import { BillingService, FeatureType } from '@/services/billingService';
 import { Skeleton } from '@/components/ui/skeleton';
+
+function getDestinationForFeature(featureType: string | null, paymentType?: string | null) {
+  const type = featureType || paymentType;
+  if (type === 'ai_test') return { path: '/cbt/ai-create', label: 'Create Test with AI' };
+  if (type === 'voice_tutor') return { path: '/voice-tutor', label: 'Open AI Voice Tutor' };
+  if (type === 'tutorial') return { path: '/marketplace', label: 'Back to Marketplace' };
+  return { path: '/cbt/create', label: 'Create Manual Test' };
+}
+
+interface PaymentReceiptDetails {
+  id: string;
+  planName: string;
+  formattedAmount: string;
+  expires_at: string | null;
+  payment_type?: string;
+}
 
 const PaymentSuccess = () => {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
-  const [paymentDetails, setPaymentDetails] = useState<any>(null);
+  const [paymentDetails, setPaymentDetails] = useState<PaymentReceiptDetails | null>(null);
   const [loading, setLoading] = useState(true);
+  const [verifying, setVerifying] = useState(false);
 
+  const paymentId = searchParams.get('payment_id');
   const featureType = searchParams.get('feature_type');
+  const purchaseType = searchParams.get('type');
+  const transactionId = searchParams.get('transaction_id');
+  const txRef = searchParams.get('tx_ref');
 
   useEffect(() => {
-    const fetchPaymentDetails = async () => {
-      const paymentId = searchParams.get('payment_id');
+    const fetchAndVerify = async () => {
+      if (purchaseType === 'tutorial') {
+        setPaymentDetails({
+          id: txRef || searchParams.get('tutorial_id') || 'tutorial',
+          planName: 'Marketplace Tutorial Purchase',
+          formattedAmount: 'Completed',
+          expires_at: null,
+        });
+        setLoading(false);
+        return;
+      }
 
       if (paymentId) {
         try {
-          const { data: payment, error } = await supabase
+          const { data: initialPayment, error } = await supabase
             .from('user_payments')
             .select('*')
             .eq('id', paymentId)
-            .single();
+            .maybeSingle();
 
-          if (error) throw error;
+          let payment = initialPayment;
+          if (!error && payment && payment.status !== 'completed' && (transactionId || txRef)) {
+            setVerifying(true);
+            const verifyResult = await BillingService.verifyPayment({
+              paymentId,
+              transactionId,
+              txRef,
+              featureType,
+            });
+            setVerifying(false);
 
-          // Get pricing details for plan name
-          const pricing = BillingService.getFeaturePricing(payment.payment_type as any);
+            if (verifyResult.success) {
+              const refreshed = await supabase
+                .from('user_payments')
+                .select('*')
+                .eq('id', paymentId)
+                .maybeSingle();
+              if (refreshed.data) {
+                payment = refreshed.data;
+              }
+            }
+          }
 
-          setPaymentDetails({
-            ...payment,
-            planName: pricing.planName,
-            formattedAmount: `₦${(payment.amount / 100).toLocaleString()}`
-          });
+          if (payment) {
+            const pricing = BillingService.getFeaturePricing(payment.payment_type as FeatureType);
+            setPaymentDetails({
+              ...payment,
+              planName: pricing.planName,
+              formattedAmount: `₦${(payment.amount / 100).toLocaleString()}`,
+            });
+          }
         } catch (error) {
           console.error('Error fetching payment details:', error);
         }
@@ -45,16 +96,22 @@ const PaymentSuccess = () => {
       setLoading(false);
     };
 
-    fetchPaymentDetails();
+    fetchAndVerify();
+  }, [paymentId, featureType, purchaseType, transactionId, txRef, searchParams]);
 
-    // Auto-redirect after 5 seconds to the appropriate create page
+  const destination = getDestinationForFeature(
+    purchaseType === 'tutorial' ? 'tutorial' : featureType,
+    paymentDetails?.payment_type
+  );
+
+  useEffect(() => {
+    if (loading || verifying) return;
     const timeout = setTimeout(() => {
-      const redirectPath = featureType === 'ai_test' ? '/cbt/ai-create' : '/cbt/create';
-      navigate(redirectPath);
-    }, 5000);
+      navigate(destination.path);
+    }, 6000);
 
     return () => clearTimeout(timeout);
-  }, [navigate, searchParams, featureType]);
+  }, [loading, verifying, navigate, destination.path]);
 
   const handlePrintReceipt = () => {
     window.print();
@@ -69,13 +126,21 @@ const PaymentSuccess = () => {
               <div className="absolute inset-0 animate-ping opacity-20">
                 <div className="h-20 w-20 rounded-full bg-green-500" />
               </div>
-              <CheckCircle className="h-20 w-20 text-green-500 relative z-10" />
+              {verifying ? (
+                <Loader2 className="h-20 w-20 text-veno-primary animate-spin relative z-10" />
+              ) : (
+                <CheckCircle className="h-20 w-20 text-green-500 relative z-10" />
+              )}
             </div>
           </div>
           <div className="space-y-2">
-            <h1 className="text-3xl font-bold">Payment Successful!</h1>
+            <h1 className="text-3xl font-bold">
+              {verifying ? 'Confirming Payment...' : 'Payment Successful!'}
+            </h1>
             <p className="text-muted-foreground">
-              Your subscription has been activated successfully.
+              {purchaseType === 'tutorial'
+                ? 'Your tutorial purchase has been confirmed.'
+                : 'Your subscription has been activated successfully.'}
             </p>
           </div>
         </div>
@@ -110,28 +175,29 @@ const PaymentSuccess = () => {
                   <span className="font-semibold text-green-600">{paymentDetails.formattedAmount}</span>
                 </div>
 
-                <Separator />
-
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-2 text-muted-foreground">
-                    <Calendar className="h-4 w-4" />
-                    <span className="text-sm">Valid Until</span>
-                  </div>
-                  <span className="font-semibold">
-                    {paymentDetails.expires_at 
-                      ? new Date(paymentDetails.expires_at).toLocaleDateString('en-US', { 
-                          year: 'numeric', 
-                          month: 'long', 
-                          day: 'numeric' 
-                        })
-                      : 'N/A'}
-                  </span>
-                </div>
+                {paymentDetails.expires_at && (
+                  <>
+                    <Separator />
+                    <div className="flex items-center justify-between">
+                      <div className="flex items-center gap-2 text-muted-foreground">
+                        <Calendar className="h-4 w-4" />
+                        <span className="text-sm">Valid Until</span>
+                      </div>
+                      <span className="font-semibold">
+                        {new Date(paymentDetails.expires_at).toLocaleDateString('en-US', {
+                          year: 'numeric',
+                          month: 'long',
+                          day: 'numeric',
+                        })}
+                      </span>
+                    </div>
+                  </>
+                )}
               </div>
 
               <div className="pt-2 text-center">
                 <p className="text-xs text-muted-foreground">
-                  Transaction ID: {paymentDetails.id.slice(0, 8)}...
+                  Transaction ID: {String(paymentDetails.id).slice(0, 12)}...
                 </p>
               </div>
             </CardContent>
@@ -139,7 +205,7 @@ const PaymentSuccess = () => {
         ) : null}
 
         <div className="space-y-3">
-          <Button 
+          <Button
             onClick={handlePrintReceipt}
             className="w-full"
             variant="outline"
@@ -147,14 +213,14 @@ const PaymentSuccess = () => {
             <Printer className="mr-2 h-4 w-4" />
             Print Receipt
           </Button>
-          <Button 
-            onClick={() => navigate(featureType === 'ai_test' ? '/cbt/ai-create' : '/cbt/create')}
-            className="w-full bg-veno-primary hover:bg-veno-primary/90"
+          <Button
+            onClick={() => navigate(destination.path)}
+            className="w-full bg-veno-primary hover:bg-veno-primary/90 text-white"
             size="lg"
           >
-            {featureType === 'ai_test' ? 'Create Test with AI' : 'Create Manual Test'}
+            {destination.label}
           </Button>
-          <Button 
+          <Button
             variant="outline"
             onClick={() => navigate('/cbt')}
             className="w-full"
@@ -165,7 +231,7 @@ const PaymentSuccess = () => {
         </div>
 
         <p className="text-sm text-muted-foreground text-center">
-          Redirecting to create test in 5 seconds...
+          Redirecting in a few seconds...
         </p>
       </div>
     </div>

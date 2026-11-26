@@ -8,12 +8,13 @@ import { Label } from '@/components/ui/label';
 import { Badge } from '@/components/ui/badge';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { Search, BookOpen, FileText, Loader2, GraduationCap, ArrowLeft, Upload, Check, X, Download, RefreshCw } from 'lucide-react';
-import { supabase } from '@/integrations/supabase/client';
+import { Search, BookOpen, FileText, Loader2, GraduationCap, ArrowLeft, Upload, Check, X, Download, RefreshCw, CloudDownload, Library as LibraryIcon } from 'lucide-react';
+import { supabase, isOnline } from '@/integrations/supabase/client';
 import { toast } from 'sonner';
 import LaTeXText from '@/components/ui/latex-text';
 import StudentDocumentUpload from '@/components/cbt/StudentDocumentUpload';
 import { useIsMobile } from '@/hooks/use-mobile';
+import { OfflineLibraryService } from '@/services/offlineLibraryService';
 
 interface CourseMaterial {
   id: string;
@@ -90,13 +91,19 @@ const CourseMaterialTest = () => {
     const state = location.state as { selectedCourse?: CourseMaterial; openUpload?: boolean } | null;
     
     if (state?.selectedCourse) {
+      const incoming = state.selectedCourse;
       const fetchFullCourseData = async () => {
+        if (!isOnline() || incoming.file_content) {
+          setFoundMaterial(incoming);
+          toast.success('Course loaded!');
+          return;
+        }
         setIsLoadingCourse(true);
         try {
           const { data, error } = await supabase
             .from('course_materials')
             .select('*')
-            .eq('id', state.selectedCourse!.id)
+            .eq('id', incoming.id)
             .single();
           if (error) throw error;
           if (data) {
@@ -105,7 +112,8 @@ const CourseMaterialTest = () => {
           }
         } catch (error) {
           console.error('Error loading course:', error);
-          setFoundMaterial(state.selectedCourse as CourseMaterial);
+          const offlineFallback = await OfflineLibraryService.getSyncedCourseById(incoming.id);
+          setFoundMaterial((offlineFallback as unknown as CourseMaterial) || incoming);
         } finally {
           setIsLoadingCourse(false);
         }
@@ -282,14 +290,20 @@ const CourseMaterialTest = () => {
           className="space-y-4 sm:space-y-6"
         >
           {/* Header */}
-          <div className="flex items-center gap-3 sm:gap-4">
-            <Button variant="ghost" size="icon" onClick={() => navigate(-1)} className="flex-shrink-0">
-              <ArrowLeft className="h-5 w-5" />
-            </Button>
-            <div className="min-w-0">
-              <h1 className="text-xl sm:text-2xl md:text-3xl font-bold truncate">Course Material Test</h1>
-              <p className="text-sm text-muted-foreground hidden sm:block">Generate questions from class PDFs</p>
+          <div className="flex items-center justify-between gap-3 sm:gap-4">
+            <div className="flex items-center gap-3 sm:gap-4 min-w-0">
+              <Button variant="ghost" size="icon" onClick={() => navigate(-1)} className="flex-shrink-0">
+                <ArrowLeft className="h-5 w-5" />
+              </Button>
+              <div className="min-w-0">
+                <h1 className="text-xl sm:text-2xl md:text-3xl font-bold truncate">Course Material Test</h1>
+                <p className="text-sm text-muted-foreground hidden sm:block">Generate questions from class PDFs</p>
+              </div>
             </div>
+            <Button variant="outline" size="sm" onClick={() => navigate('/cbt/library')} className="flex-shrink-0 gap-1.5">
+              <LibraryIcon className="h-4 w-4" />
+              <span className="hidden sm:inline">Offline Library</span>
+            </Button>
           </div>
 
           {/* Loading state */}
@@ -434,6 +448,35 @@ const CourseMaterialTest = () => {
                           </Select>
                         </div>
                         <div className="flex flex-col sm:flex-row gap-2">
+                          <Button
+                            variant="outline"
+                            className="flex-1"
+                            size={isMobile ? "default" : "lg"}
+                            onClick={async () => {
+                              try {
+                                const nowIso = new Date().toISOString();
+                                await OfflineLibraryService.syncCourse({
+                                  id: foundMaterial.id,
+                                  source: 'course_material',
+                                  title: foundMaterial.course_name || foundMaterial.course_title,
+                                  course_code: foundMaterial.course_code,
+                                  course_name: foundMaterial.course_name,
+                                  course_title: foundMaterial.course_title,
+                                  institution: foundMaterial.institution,
+                                  department: foundMaterial.department,
+                                  file_url: foundMaterial.file_url || '',
+                                  file_content: foundMaterial.file_content || null,
+                                  created_at: nowIso,
+                                  updated_at: nowIso,
+                                });
+                                toast.success('Saved to Offline Library!');
+                              } catch (err) {
+                                toast.error(err instanceof Error ? err.message : 'Failed to save offline');
+                              }
+                            }}
+                          >
+                            <CloudDownload className="h-4 w-4 mr-2" />Save Offline
+                          </Button>
                           {foundMaterial.file_url && (
                             <Button variant="outline" className="flex-1" size={isMobile ? "default" : "lg"} onClick={() => window.open(foundMaterial.file_url, '_blank')}>
                               <Download className="h-4 w-4 mr-2" />Download

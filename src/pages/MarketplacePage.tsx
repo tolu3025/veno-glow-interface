@@ -339,20 +339,32 @@ const MarketplacePage = () => {
           price: selectedTutorial.price,
           buyerEmail,
           buyerName,
-          quantity
+          quantity,
+          frontendUrl: window.location.origin,
+          userId: auth.user?.id
         }
       });
       
       if (response.error) {
-        throw new Error(response.error.message);
+        let errMessage = response.error.message;
+        const ctx = (response.error as { context?: { json?: () => Promise<{ error?: string }> } } | null)?.context;
+        if (ctx && typeof ctx.json === 'function') {
+          try {
+            const errJson = await ctx.json();
+            if (errJson?.error) errMessage = errJson.error;
+          } catch {
+            // Ignore non-JSON error
+          }
+        }
+        throw new Error(errMessage);
       }
-      
+
       const { data } = response;
-      
-      if (data.success && data.paymentLink) {
+
+      if (data?.success && data?.paymentLink) {
         window.location.href = data.paymentLink;
       } else {
-        throw new Error('Failed to generate payment link');
+        throw new Error(data?.error || 'Failed to generate payment link');
       }
     } catch (error) {
       console.error('Payment error:', error);

@@ -1,11 +1,10 @@
-
-import React, { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import React, { useState, useEffect } from 'react';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { BillingService, FeatureType } from "@/services/billingService";
-import { CreditCard, Loader, CheckCircle, Crown, Zap, Calendar, Mic } from 'lucide-react';
+import { BillingService, FeatureType, InitiatedPaymentSession } from "@/services/billingService";
+import { supabase } from "@/integrations/supabase/client";
+import { CreditCard, Loader, CheckCircle, Crown, Zap, Calendar, Mic, ExternalLink } from 'lucide-react';
 import { toast } from 'sonner';
 
 interface PaymentDialogProps {
@@ -21,32 +20,63 @@ const PaymentDialog: React.FC<PaymentDialogProps> = ({
   featureType,
   onPaymentComplete
 }) => {
-  const navigate = useNavigate();
   const [isProcessing, setIsProcessing] = useState(false);
+  const [checkoutSession, setCheckoutSession] = useState<InitiatedPaymentSession | null>(null);
   const [paymentCompleted, setPaymentCompleted] = useState(false);
 
   const pricing = BillingService.getFeaturePricing(featureType);
-  const featureName = featureType === 'manual_test' 
-    ? 'Manual Test Creation' 
-    : featureType === 'voice_tutor' 
+  const featureName = featureType === 'manual_test'
+    ? 'Manual Test Creation'
+    : featureType === 'voice_tutor'
       ? 'AI Voice Tutor'
       : 'AI-Powered Test Creation';
   const formattedAmount = `₦${(pricing.amount / 100).toLocaleString()}`;
   const planName = pricing.planName;
 
+  // Listen for realtime completion if user opens checkout in another tab
+  useEffect(() => {
+    if (!checkoutSession?.paymentId) return;
+
+    const channel = supabase
+      .channel(`payment-status-${checkoutSession.paymentId}`)
+      .on(
+        'postgres_changes',
+        {
+          event: 'UPDATE',
+          schema: 'public',
+          table: 'user_payments',
+          filter: `id=eq.${checkoutSession.paymentId}`,
+        },
+        (payload) => {
+          const newStatus = (payload.new as { status?: string } | null)?.status;
+          if (newStatus === 'completed') {
+            setPaymentCompleted(true);
+            toast.success('Payment confirmed! Your subscription is now active.');
+            onPaymentComplete?.();
+            onOpenChange(false);
+          }
+        }
+      )
+      .subscribe();
+
+    return () => {
+      supabase.removeChannel(channel);
+    };
+  }, [checkoutSession?.paymentId, onOpenChange, onPaymentComplete]);
+
   const handlePayment = async () => {
     setIsProcessing(true);
-    
+
     try {
-      const paymentId = await BillingService.createPaymentSession(featureType);
-      
-      if (paymentId) {
-        // Payment link opened - close dialog and let Flutterwave handle the rest
-        onOpenChange(false);
+      const session = await BillingService.initiatePaymentSession(featureType);
+
+      if (session?.link) {
+        setCheckoutSession(session);
         setIsProcessing(false);
+        toast.info('Redirecting to Flutterwave Checkout...');
+        window.location.assign(session.link);
       } else {
         setIsProcessing(false);
-        toast.error('Failed to initiate payment. Please try again.');
       }
     } catch (error) {
       console.error('Payment error:', error);
@@ -59,13 +89,14 @@ const PaymentDialog: React.FC<PaymentDialogProps> = ({
     if (!isProcessing) {
       onOpenChange(false);
       setPaymentCompleted(false);
+      setCheckoutSession(null);
     }
   };
 
-  const IconComponent = featureType === 'manual_test' 
-    ? Crown 
-    : featureType === 'voice_tutor' 
-      ? Mic 
+  const IconComponent = featureType === 'manual_test'
+    ? Crown
+    : featureType === 'voice_tutor'
+      ? Mic
       : Zap;
 
   return (
@@ -84,10 +115,31 @@ const PaymentDialog: React.FC<PaymentDialogProps> = ({
         {paymentCompleted ? (
           <div className="flex flex-col items-center py-8">
             <CheckCircle className="h-16 w-16 text-green-500 mb-4" />
-            <h3 className="text-lg font-semibold mb-2">Redirecting to Payment...</h3>
+            <h3 className="text-lg font-semibold mb-2">Payment Confirmed!</h3>
             <p className="text-muted-foreground text-center">
-              Complete your payment in the checkout page. You'll get unlimited access once payment is confirmed.
+              Your subscription is active. Enjoy unlimited access!
             </p>
+          </div>
+        ) : checkoutSession ? (
+          <div className="flex flex-col items-center py-6 space-y-4 text-center">
+            <Loader className="h-10 w-10 text-veno-primary animate-spin" />
+            <div>
+              <h3 className="text-lg font-semibold">Redirecting to Flutterwave...</h3>
+              <p className="text-sm text-muted-foreground mt-1">
+                If you are not redirected automatically, click the button below to complete your payment.
+              </p>
+            </div>
+            <div className="flex flex-col w-full gap-2">
+              <Button asChild className="w-full">
+                <a href={checkoutSession.link} rel="noopener noreferrer">
+                  <ExternalLink className="mr-2 h-4 w-4" />
+                  Continue to Flutterwave Checkout
+                </a>
+              </Button>
+              <Button variant="ghost" size="sm" onClick={() => setCheckoutSession(null)}>
+                Cancel
+              </Button>
+            </div>
           </div>
         ) : (
           <>
@@ -98,12 +150,11 @@ const PaymentDialog: React.FC<PaymentDialogProps> = ({
                   {planName}
                 </CardTitle>
                 <CardDescription>
-                  {featureType === 'manual_test' 
+                  {featureType === 'manual_test'
                     ? 'Unlimited manual test creation with full control over your content. Perfect for educators who want complete customization.'
                     : featureType === 'voice_tutor'
                       ? 'Real-time AI voice tutoring for personalized exam preparation. Practice with voice conversations and get instant explanations.'
-                      : 'Unlimited AI-powered test generation. Choose from various subjects, topics, and difficulty levels with instant question creation.'
-                  }
+                      : 'Unlimited AI-powered test generation. Choose from various subjects, topics, and difficulty levels with instant question creation.'}
                 </CardDescription>
               </CardHeader>
               <CardContent>
@@ -149,15 +200,14 @@ const PaymentDialog: React.FC<PaymentDialogProps> = ({
               <Button variant="outline" onClick={handleClose} disabled={isProcessing}>
                 Cancel
               </Button>
-              <Button 
-                onClick={handlePayment} 
+              <Button
+                onClick={handlePayment}
                 disabled={isProcessing}
-                className={featureType === 'manual_test' 
-                  ? "bg-gradient-to-r from-blue-500 to-cyan-500 hover:from-blue-600 hover:to-cyan-600" 
+                className={featureType === 'manual_test'
+                  ? "bg-gradient-to-r from-blue-500 to-cyan-500 hover:from-blue-600 hover:to-cyan-600"
                   : featureType === 'voice_tutor'
                     ? "bg-gradient-to-r from-green-500 to-emerald-500 hover:from-green-600 hover:to-emerald-600"
-                    : "bg-gradient-to-r from-purple-500 to-pink-500 hover:from-purple-600 hover:to-pink-600"
-                }
+                    : "bg-gradient-to-r from-purple-500 to-pink-500 hover:from-purple-600 hover:to-pink-600"}
               >
                 {isProcessing ? (
                   <>

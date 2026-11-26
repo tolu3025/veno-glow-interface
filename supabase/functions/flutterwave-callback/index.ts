@@ -1,85 +1,120 @@
-
 import "https://deno.land/x/xhr@0.1.0/mod.ts";
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
-  'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
+  'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type, verif-hash',
 };
+
+function sanitizeFrontendUrl(candidate?: string | null): string {
+  const fallback = Deno.env.get('FRONTEND_URL') || 'https://venobot.online';
+  if (!candidate) return fallback.replace(/\/$/, '');
+  try {
+    const parsed = new URL(candidate);
+    if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
+      return parsed.origin;
+    }
+  } catch {
+    // Ignore malformed URL
+  }
+  return fallback.replace(/\/$/, '');
+}
+
+function extractPaymentIdFromTxRef(txRef?: string | null): string | undefined {
+  if (!txRef) return undefined;
+  if (txRef.startsWith('veno_') && !txRef.startsWith('veno_tut_')) {
+    const parts = txRef.split('_');
+    if (parts[1]) return parts[1];
+  }
+  return undefined;
+}
 
 serve(async (req) => {
   console.log('Flutterwave callback invoked:', { method: req.method, url: req.url });
-  
+
   if (req.method === 'OPTIONS') {
     return new Response(null, { headers: corsHeaders });
   }
 
-  // Get frontend URL from environment variable or construct from request
-  const FRONTEND_URL = Deno.env.get('FRONTEND_URL') || 
-                       req.headers.get('referer')?.split('/payment')[0] || 
-                       'https://venobot.online';
+  let frontendUrl = sanitizeFrontendUrl(Deno.env.get('FRONTEND_URL'));
 
   try {
-    let status, txRef, transactionId, paymentId, featureType;
+    let status: string | null = null;
+    let txRef: string | null = null;
+    let transactionId: string | null = null;
+    let paymentId: string | null = null;
+    let featureType: string | null = null;
+    let purchaseType: string | null = null;
+    let tutorialId: string | null = null;
+    let purchaseId: string | null = null;
+    let isWebhook = false;
 
-    // Handle GET requests (direct Flutterwave redirects)
     if (req.method === 'GET') {
       const url = new URL(req.url);
       status = url.searchParams.get('status');
       txRef = url.searchParams.get('tx_ref');
       transactionId = url.searchParams.get('transaction_id');
-      paymentId = url.searchParams.get('payment_id');
+      paymentId = url.searchParams.get('payment_id') || extractPaymentIdFromTxRef(txRef) || null;
       featureType = url.searchParams.get('feature_type');
-      
-      console.log('Flutterwave redirect received (GET):', { status, txRef, transactionId, paymentId, featureType });
-      
-      // Continue processing to verify and then redirect
-    }
+      purchaseType = url.searchParams.get('purchase_type');
+      tutorialId = url.searchParams.get('tutorial_id');
+      purchaseId = url.searchParams.get('purchase_id');
+      frontendUrl = sanitizeFrontendUrl(url.searchParams.get('frontend_url'));
 
-    // Handle POST requests (both webhooks from Flutterwave and verification from frontend)
-    if (req.method === 'POST') {
-      let body;
+      console.log('Flutterwave redirect received (GET):', {
+        status,
+        txRef,
+        transactionId,
+        paymentId,
+        featureType,
+        purchaseType,
+      });
+    } else if (req.method === 'POST') {
+      let body: Record<string, any>;
       try {
         body = await req.json();
-        console.log('POST request received:', JSON.stringify(body, null, 2));
-      } catch (error) {
-        console.error('Failed to parse request body:', error);
+      } catch {
         return new Response(
-          JSON.stringify({ error: 'Invalid request body' }),
+          JSON.stringify({ success: false, error: 'Invalid JSON request body' }),
           { status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
         );
       }
-      
-      // Check if this is a Flutterwave webhook
+
       if (body.event === 'charge.completed' && body.data) {
-        console.log('Flutterwave webhook detected');
-        status = body.data.status;
-        transactionId = body.data.id.toString();
-        txRef = body.data.tx_ref;
-        
-        // Extract payment_id from tx_ref (format: veno_{payment_id}_{timestamp})
-        if (txRef && txRef.startsWith('veno_')) {
-          const parts = txRef.split('_');
-          paymentId = parts[1];
+        isWebhook = true;
+        const webhookSecretHash = Deno.env.get('FLUTTERWAVE_WEBHOOK_HASH');
+        const incomingHash = req.headers.get('verif-hash');
+        if (webhookSecretHash && incomingHash !== webhookSecretHash) {
+          console.error('Invalid Flutterwave webhook signature');
+          return new Response(
+            JSON.stringify({ success: false, error: 'Invalid webhook signature' }),
+            { status: 401, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+          );
         }
-        
-        // Get feature_type from metadata
-        if (body.data.meta) {
-          paymentId = paymentId || body.data.meta.payment_id;
-          featureType = body.data.meta.feature_type;
-        }
-        
-        console.log('Extracted from webhook:', { status, transactionId, txRef, paymentId, featureType });
+
+        status = body.data.status || null;
+        transactionId = body.data.id ? String(body.data.id) : null;
+        txRef = body.data.tx_ref || null;
+        paymentId = body.data.meta?.payment_id || extractPaymentIdFromTxRef(txRef) || null;
+        featureType = body.data.meta?.feature_type || null;
+        purchaseType = body.data.meta?.purchase_type || null;
+        tutorialId = body.data.meta?.tutorial_id || null;
+        purchaseId = body.data.meta?.purchase_id || null;
+        frontendUrl = sanitizeFrontendUrl(body.data.meta?.frontend_url);
       } else {
-        // Manual verification from frontend
-        console.log('Manual verification from frontend');
-        status = body.status;
-        transactionId = body.transaction_id;
-        txRef = body.tx_ref;
-        paymentId = body.payment_id;
-        featureType = body.feature_type;
-        console.log('Frontend verification params:', { status, txRef, transactionId, paymentId, featureType });
+        // Manual verification call from frontend
+        status = body.status || null;
+        transactionId = body.transaction_id ? String(body.transaction_id) : null;
+        txRef = body.tx_ref || null;
+        paymentId = body.payment_id || extractPaymentIdFromTxRef(txRef) || null;
+        featureType = body.feature_type || null;
+        purchaseType = body.purchase_type || null;
+        tutorialId = body.tutorial_id || null;
+        purchaseId = body.purchase_id || null;
+        if (body.frontend_url) {
+          frontendUrl = sanitizeFrontendUrl(body.frontend_url);
+        }
       }
     }
 
@@ -87,215 +122,315 @@ serve(async (req) => {
     const supabaseUrl = Deno.env.get('SUPABASE_URL');
     const supabaseKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY');
 
-    console.log('Environment check:', {
-      hasFlutterwaveKey: !!flutterwaveSecretKey,
-      hasSupabaseUrl: !!supabaseUrl,
-      hasSupabaseKey: !!supabaseKey
-    });
-
     if (!flutterwaveSecretKey || !supabaseUrl || !supabaseKey) {
-      console.error('Missing required environment variables', {
-        flutterwaveSecretKey: !!flutterwaveSecretKey,
-        supabaseUrl: !!supabaseUrl,
-        supabaseKey: !!supabaseKey
-      });
-      
+      console.error('Missing required environment variables');
       if (req.method === 'GET') {
         return new Response(null, {
           status: 302,
-          headers: {
-            ...corsHeaders,
-            'Location': `${FRONTEND_URL}/payment/failed`
-          }
+          headers: { ...corsHeaders, 'Location': `${frontendUrl}/payment/failed?error=config` },
         });
       }
-      
-      return new Response(JSON.stringify({ 
-        success: false, 
-        error: 'Configuration error - missing required secrets',
-        details: {
-          hasFlutterwaveKey: !!flutterwaveSecretKey,
-          hasSupabaseUrl: !!supabaseUrl,
-          hasSupabaseKey: !!supabaseKey
-        }
-      }), {
-        status: 500,
-        headers: { ...corsHeaders, 'Content-Type': 'application/json' }
-      });
+      return new Response(
+        JSON.stringify({ success: false, error: 'Configuration error - missing required secrets' }),
+        { status: 500, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+      );
     }
 
     const supabase = createClient(supabaseUrl, supabaseKey);
 
-    // Handle cancelled or failed payments
-    if (status === 'cancelled' || status === 'failed' || !transactionId) {
-      console.log('Payment cancelled or failed:', status);
-      
-      if (req.method === 'GET') {
-        // Redirect to /cbt for cancelled payments, /payment/failed for failed
-        const redirectPath = status === 'cancelled' ? '/cbt' : '/payment/failed';
-        return new Response(null, {
-          status: 302,
-          headers: {
-            ...corsHeaders,
-            'Location': `${FRONTEND_URL}${redirectPath}`
-          }
-        });
-      }
-      
-      return new Response(JSON.stringify({ success: false, status: status || 'failed' }), {
-        headers: { ...corsHeaders, 'Content-Type': 'application/json' }
-      });
-    }
+    // Resolve payment record if paymentId wasn't in URL/body
+    if (!paymentId && txRef && purchaseType !== 'tutorial') {
+      const { data: foundByRef } = await supabase
+        .from('user_payments')
+        .select('id, payment_type')
+        .eq('stripe_session_id', txRef)
+        .maybeSingle();
 
-    // Verify transaction for both successful and pending-validation statuses
-    if ((status === 'successful' || status === 'success-pending-validation') && transactionId) {
-      console.log('Verifying transaction with Flutterwave:', { transactionId, status });
-      
-      // Verify the transaction with Flutterwave
-      const verifyResponse = await fetch(`https://api.flutterwave.com/v3/transactions/${transactionId}/verify`, {
-        method: 'GET',
-        headers: {
-          'Authorization': `Bearer ${flutterwaveSecretKey}`,
-          'Content-Type': 'application/json',
-        },
-      });
-
-      console.log('Flutterwave API response status:', verifyResponse.status);
-      const verifyData = await verifyResponse.json();
-      console.log('Flutterwave verification response:', JSON.stringify(verifyData, null, 2));
-
-      if (verifyData.status === 'success' && verifyData.data.status === 'successful') {
-        console.log('Payment verified successfully');
-        
-        // Get payment details from transaction or request
-        const transactionPaymentId = verifyData.data.meta?.payment_id || paymentId;
-        const transactionFeatureType = verifyData.data.meta?.feature_type || featureType;
-
-        if (transactionPaymentId && transactionFeatureType) {
-          // Update payment status
-          await supabase
-            .from('user_payments')
-            .update({
-              status: 'completed',
-              completed_at: new Date().toISOString(),
-              stripe_payment_intent_id: transactionId
-            })
-            .eq('id', transactionPaymentId);
-
-          // Get user from payment
-          const { data: payment } = await supabase
-            .from('user_payments')
-            .select('user_id')
-            .eq('id', transactionPaymentId)
-            .single();
-
-          if (payment) {
-            // Calculate expiry date (1 month from now)
-            const expiryDate = new Date();
-            expiryDate.setMonth(expiryDate.getMonth() + 1);
-            
-            // Grant feature access with unlimited access for monthly subscription
-            await supabase
-              .from('user_feature_access')
-              .upsert({
-                user_id: payment.user_id,
-                feature_type: transactionFeatureType,
-                access_count: -1, // Unlimited for monthly subscription
-                unlimited_access: true,
-                expires_at: expiryDate.toISOString(),
-                updated_at: new Date().toISOString()
-              }, {
-                onConflict: 'user_id,feature_type'
-              });
-          }
-        }
-
-        // Return success response for POST or redirect for GET
-        if (req.method === 'GET') {
-          // Include payment details in redirect URL
-          const successUrl = new URL(`${FRONTEND_URL}/payment/success`);
-          if (transactionPaymentId) successUrl.searchParams.set('payment_id', transactionPaymentId);
-          if (transactionFeatureType) successUrl.searchParams.set('feature_type', transactionFeatureType);
-          
-          return new Response(null, {
-            status: 302,
-            headers: {
-              ...corsHeaders,
-              'Location': successUrl.toString()
-            }
-          });
-        }
-        
-        return new Response(JSON.stringify({ success: true, status: 'successful' }), {
-          headers: { ...corsHeaders, 'Content-Type': 'application/json' }
-        });
-      } else {
-        console.log('Payment verification failed:', verifyData);
-        
-        if (req.method === 'GET') {
-          // Include transaction details for retry
-          const failedUrl = new URL(`${FRONTEND_URL}/payment/failed`);
-          if (transactionId) failedUrl.searchParams.set('transaction_id', transactionId);
-          if (txRef) failedUrl.searchParams.set('tx_ref', txRef);
-          if (paymentId) failedUrl.searchParams.set('payment_id', paymentId);
-          if (featureType) failedUrl.searchParams.set('feature_type', featureType);
-          
-          return new Response(null, {
-            status: 302,
-            headers: {
-              ...corsHeaders,
-              'Location': failedUrl.toString()
-            }
-          });
-        }
-        
-        return new Response(JSON.stringify({ success: false, error: 'Verification failed' }), {
-          status: 400,
-          headers: { ...corsHeaders, 'Content-Type': 'application/json' }
-        });
+      if (foundByRef) {
+        paymentId = foundByRef.id;
+        featureType = featureType || foundByRef.payment_type;
       }
     }
 
-    // Redirect to failure page for any other case
-    console.log('Payment not successful, redirecting to failed page');
-    
-    if (req.method === 'GET') {
-      const failedUrl = new URL(`${FRONTEND_URL}/payment/failed`);
+    const buildFailedUrl = (reason?: string) => {
+      const failedUrl = new URL(`${frontendUrl}/payment/failed`);
       if (transactionId) failedUrl.searchParams.set('transaction_id', transactionId);
       if (txRef) failedUrl.searchParams.set('tx_ref', txRef);
-      
-      return new Response(null, {
-        status: 302,
-        headers: {
-          ...corsHeaders,
-          'Location': failedUrl.toString()
-        }
-      });
+      if (paymentId) failedUrl.searchParams.set('payment_id', paymentId);
+      if (featureType) failedUrl.searchParams.set('feature_type', featureType);
+      if (status) failedUrl.searchParams.set('status', status);
+      if (reason) failedUrl.searchParams.set('error', reason);
+      return failedUrl.toString();
+    };
+
+    // Handle explicitly cancelled or failed payments
+    if (status === 'cancelled' || status === 'failed') {
+      if (paymentId) {
+        await supabase
+          .from('user_payments')
+          .update({ status: 'failed' })
+          .eq('id', paymentId)
+          .neq('status', 'completed');
+      }
+
+      if (req.method === 'GET') {
+        return new Response(null, {
+          status: 302,
+          headers: { ...corsHeaders, 'Location': buildFailedUrl(status) },
+        });
+      }
+
+      return new Response(
+        JSON.stringify({ success: false, status }),
+        { headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+      );
     }
-    
-    return new Response(JSON.stringify({ success: false, status: 'unknown' }), {
-      headers: { ...corsHeaders, 'Content-Type': 'application/json' }
+
+    // Verify with Flutterwave using transaction_id or tx_ref
+    let verifyEndpoint: string | null = null;
+    if (transactionId) {
+      verifyEndpoint = `https://api.flutterwave.com/v3/transactions/${encodeURIComponent(transactionId)}/verify`;
+    } else if (txRef) {
+      verifyEndpoint = `https://api.flutterwave.com/v3/transactions/verify_by_reference?tx_ref=${encodeURIComponent(txRef)}`;
+    }
+
+    if (!verifyEndpoint) {
+      if (req.method === 'GET') {
+        return new Response(null, {
+          status: 302,
+          headers: { ...corsHeaders, 'Location': buildFailedUrl('missing_reference') },
+        });
+      }
+      return new Response(
+        JSON.stringify({ success: false, error: 'Missing transaction_id or tx_ref' }),
+        { status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+      );
+    }
+
+    const verifyResponse = await fetch(verifyEndpoint, {
+      method: 'GET',
+      headers: {
+        'Authorization': `Bearer ${flutterwaveSecretKey}`,
+        'Content-Type': 'application/json',
+      },
     });
 
+    const verifyData = await verifyResponse.json();
+    console.log('Flutterwave verification response:', {
+      httpStatus: verifyResponse.status,
+      apiStatus: verifyData?.status,
+      txStatus: verifyData?.data?.status,
+      txRef: verifyData?.data?.tx_ref,
+    });
+
+    if (verifyResponse.ok && verifyData.status === 'success' && verifyData.data?.status === 'successful') {
+      const verifiedTx = verifyData.data;
+      const verifiedTxId = String(verifiedTx.id || transactionId || '');
+      const verifiedTxRef = verifiedTx.tx_ref || txRef;
+      const meta = verifiedTx.meta || {};
+
+      if (meta.frontend_url && !isWebhook) {
+        frontendUrl = sanitizeFrontendUrl(meta.frontend_url);
+      }
+
+      const resolvedPurchaseType = meta.purchase_type || purchaseType;
+      const resolvedTutorialId = meta.tutorial_id || tutorialId;
+      const resolvedPurchaseId = meta.purchase_id || purchaseId;
+
+      if (resolvedPurchaseType === 'tutorial') {
+        if (resolvedPurchaseId) {
+          await supabase
+            .from('user_purchases')
+            .update({ status: 'completed', payment_reference: verifiedTxRef })
+            .eq('id', resolvedPurchaseId);
+        } else if (verifiedTxRef) {
+          await supabase
+            .from('user_purchases')
+            .update({ status: 'completed' })
+            .eq('payment_reference', verifiedTxRef);
+        }
+
+        if (req.method === 'GET') {
+          const successUrl = new URL(`${frontendUrl}/payment/success`);
+          successUrl.searchParams.set('type', 'tutorial');
+          if (resolvedTutorialId) successUrl.searchParams.set('tutorial_id', resolvedTutorialId);
+          if (verifiedTxRef) successUrl.searchParams.set('tx_ref', verifiedTxRef);
+
+          return new Response(null, {
+            status: 302,
+            headers: { ...corsHeaders, 'Location': successUrl.toString() },
+          });
+        }
+
+        return new Response(
+          JSON.stringify({ success: true, status: 'successful', type: 'tutorial' }),
+          { headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+        );
+      }
+
+      // Subscription feature payment
+      let resolvedPaymentId = meta.payment_id || paymentId || extractPaymentIdFromTxRef(verifiedTxRef) || null;
+      let resolvedFeatureType = meta.feature_type || featureType || null;
+
+      // Look up payment record in DB
+      let paymentRecord: any = null;
+      if (resolvedPaymentId) {
+        const { data } = await supabase
+          .from('user_payments')
+          .select('*')
+          .eq('id', resolvedPaymentId)
+          .maybeSingle();
+        paymentRecord = data;
+      } else if (verifiedTxRef) {
+        const { data } = await supabase
+          .from('user_payments')
+          .select('*')
+          .eq('stripe_session_id', verifiedTxRef)
+          .maybeSingle();
+        paymentRecord = data;
+        resolvedPaymentId = data?.id || null;
+      }
+
+      if (paymentRecord) {
+        resolvedFeatureType = resolvedFeatureType || paymentRecord.payment_type;
+
+        // Verify amount and currency match expected payment (amount in DB is stored in kobo)
+        const expectedMajorAmount = Number(paymentRecord.amount) / 100;
+        const paidAmount = Number(verifiedTx.amount);
+        const currencyMatches =
+          !paymentRecord.currency ||
+          !verifiedTx.currency ||
+          paymentRecord.currency.toUpperCase() === String(verifiedTx.currency).toUpperCase();
+
+        if (!currencyMatches || paidAmount + 0.01 < expectedMajorAmount) {
+          console.error('Payment amount or currency mismatch:', {
+            expectedMajorAmount,
+            paidAmount,
+            expectedCurrency: paymentRecord.currency,
+            paidCurrency: verifiedTx.currency,
+          });
+          if (req.method === 'GET') {
+            return new Response(null, {
+              status: 302,
+              headers: { ...corsHeaders, 'Location': buildFailedUrl('amount_mismatch') },
+            });
+          }
+          return new Response(
+            JSON.stringify({ success: false, error: 'Payment amount or currency mismatch' }),
+            { status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+          );
+        }
+
+        // Update payment status
+        const { error: updatePayError } = await supabase
+          .from('user_payments')
+          .update({
+            status: 'completed',
+            completed_at: new Date().toISOString(),
+            stripe_payment_intent_id: verifiedTxId,
+            stripe_session_id: verifiedTxRef,
+          })
+          .eq('id', paymentRecord.id);
+
+        if (updatePayError) {
+          console.error('Failed to update user_payments:', updatePayError);
+          throw updatePayError;
+        }
+
+        // Grant or extend feature access
+        if (paymentRecord.user_id && resolvedFeatureType) {
+          const { data: existingAccess } = await supabase
+            .from('user_feature_access')
+            .select('expires_at')
+            .eq('user_id', paymentRecord.user_id)
+            .eq('feature_type', resolvedFeatureType)
+            .maybeSingle();
+
+          const now = new Date();
+          const baseDate =
+            existingAccess?.expires_at && new Date(existingAccess.expires_at) > now
+              ? new Date(existingAccess.expires_at)
+              : now;
+          const expiryDate = new Date(baseDate);
+          expiryDate.setMonth(expiryDate.getMonth() + 1);
+
+          const { error: accessError } = await supabase
+            .from('user_feature_access')
+            .upsert(
+              {
+                user_id: paymentRecord.user_id,
+                feature_type: resolvedFeatureType,
+                access_count: -1,
+                unlimited_access: true,
+                expires_at: expiryDate.toISOString(),
+                updated_at: now.toISOString(),
+              },
+              { onConflict: 'user_id,feature_type' }
+            );
+
+          if (accessError) {
+            console.error('Failed to grant user_feature_access:', accessError);
+            throw accessError;
+          }
+        }
+      }
+
+      if (req.method === 'GET') {
+        const successUrl = new URL(`${frontendUrl}/payment/success`);
+        if (resolvedPaymentId) successUrl.searchParams.set('payment_id', resolvedPaymentId);
+        if (resolvedFeatureType) successUrl.searchParams.set('feature_type', resolvedFeatureType);
+        if (verifiedTxId) successUrl.searchParams.set('transaction_id', verifiedTxId);
+
+        return new Response(null, {
+          status: 302,
+          headers: { ...corsHeaders, 'Location': successUrl.toString() },
+        });
+      }
+
+      return new Response(
+        JSON.stringify({
+          success: true,
+          status: 'successful',
+          payment_id: resolvedPaymentId,
+          feature_type: resolvedFeatureType,
+        }),
+        { headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+      );
+    }
+
+    // Verification failed or still pending
+    console.log('Payment verification not successful:', verifyData);
+    if (req.method === 'GET') {
+      return new Response(null, {
+        status: 302,
+        headers: { ...corsHeaders, 'Location': buildFailedUrl('verification_pending') },
+      });
+    }
+
+    return new Response(
+      JSON.stringify({
+        success: false,
+        message: verifyData?.data?.processor_response || verifyData?.message || 'Payment verification not completed yet',
+      }),
+      { status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+    );
   } catch (error) {
     console.error('Error in flutterwave-callback function:', error);
-    
+    const errorMsg = error instanceof Error ? error.message : 'Callback processing error';
+
     if (req.method === 'GET') {
-      // Get FRONTEND_URL safely in catch block
-      const frontendUrl = Deno.env.get('FRONTEND_URL') || 'https://venobot.online';
-      
       return new Response(null, {
         status: 302,
         headers: {
           ...corsHeaders,
-          'Location': `${frontendUrl}/payment/failed?error=${encodeURIComponent(error.message)}`
-        }
+          'Location': `${frontendUrl}/payment/failed?error=${encodeURIComponent(errorMsg)}`,
+        },
       });
     }
-    
-    return new Response(JSON.stringify({ success: false, error: error.message }), {
-      status: 500,
-      headers: { ...corsHeaders, 'Content-Type': 'application/json' }
-    });
+
+    return new Response(
+      JSON.stringify({ success: false, error: errorMsg }),
+      { status: 500, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+    );
   }
 });

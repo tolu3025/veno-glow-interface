@@ -64,7 +64,7 @@ const AppNavigation = () => {
       name: "Library",
       path: "/cbt/library",
       icon: <Library size={18} />,
-      authRequired: true,
+      authRequired: false,
     },
     {
       name: "Streak Challenge",
@@ -105,7 +105,7 @@ const AppNavigation = () => {
       return;
     }
     
-    if (isOffline && path !== '/cbt?tab=quiz') {
+    if (isOffline && path !== '/cbt?tab=quiz' && path !== '/cbt/library') {
       toast({
         title: "Limited Functionality",
         description: "Some features may not work while offline",

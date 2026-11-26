@@ -1,4 +1,3 @@
-
 import { supabase } from '@/integrations/supabase/client';
 import { toast } from 'sonner';
 
@@ -31,6 +30,12 @@ export interface UserPayment {
   expires_at: string | null;
 }
 
+export interface InitiatedPaymentSession {
+  paymentId: string;
+  link: string;
+  txRef: string;
+}
+
 export class BillingService {
   /**
    * Check if user has access to a specific feature
@@ -45,28 +50,24 @@ export class BillingService {
         .select('*')
         .eq('user_id', user.id)
         .eq('feature_type', featureType)
-        .single();
+        .maybeSingle();
 
-      if (error) {
-        console.log('No feature access found:', error.message);
+      if (error || !data) {
         return false;
       }
-
-      if (!data) return false;
 
       // Check if access has expired with 3-day grace period
       if (data.expires_at) {
         const expiryDate = new Date(data.expires_at);
         const gracePeriodEnd = new Date(expiryDate);
-        gracePeriodEnd.setDate(gracePeriodEnd.getDate() + 3); // Add 3 days grace period
-        
+        gracePeriodEnd.setDate(gracePeriodEnd.getDate() + 3);
+
         if (new Date() > gracePeriodEnd) {
           return false;
         }
       }
 
-      // Check if they have remaining access count or unlimited access
-      return data.unlimited_access || data.access_count > 0;
+      return Boolean(data.unlimited_access) || (data.access_count ?? 0) > 0;
     } catch (error) {
       console.error('Error checking feature access:', error);
       return false;
@@ -86,10 +87,9 @@ export class BillingService {
         .select('*')
         .eq('user_id', user.id)
         .eq('feature_type', featureType)
-        .single();
+        .maybeSingle();
 
-      if (error) {
-        console.log('No feature access found:', error.message);
+      if (error || !data) {
         return null;
       }
 
@@ -111,18 +111,14 @@ export class BillingService {
       const currentAccess = await this.getFeatureAccess(featureType);
       if (!currentAccess) return false;
 
-      // Don't consume if unlimited access
       if (currentAccess.unlimited_access) return true;
-
-      // Check if they have remaining access
       if (currentAccess.access_count <= 0) return false;
 
-      // Decrease access count
       const { error } = await supabase
         .from('user_feature_access')
-        .update({ 
+        .update({
           access_count: currentAccess.access_count - 1,
-          updated_at: new Date().toISOString()
+          updated_at: new Date().toISOString(),
         })
         .eq('id', currentAccess.id);
 
@@ -139,41 +135,45 @@ export class BillingService {
   }
 
   /**
-   * Get pricing for a feature based on user's region
+   * Get pricing for a feature
    */
-  static getFeaturePricing(featureType: FeatureType, region?: string): { amount: number; currency: string; accessCount: number; planName: string; isMonthly: boolean } {
-    // Updated monthly subscription pricing structure
+  static getFeaturePricing(
+    featureType: FeatureType,
+    _region?: string
+  ): { amount: number; currency: string; accessCount: number; planName: string; isMonthly: boolean } {
     const pricingPlans = {
-      manual_test: { 
+      manual_test: {
         amount: 100000, // ₦1000 in kobo for Starter plan
         currency: 'NGN',
-        accessCount: -1, // Unlimited for monthly subscription
+        accessCount: -1,
         planName: 'Starter Plan',
-        isMonthly: true
+        isMonthly: true,
       },
-      ai_test: { 
+      ai_test: {
         amount: 300000, // ₦3000 in kobo for Pro plan
         currency: 'NGN',
-        accessCount: -1, // Unlimited for monthly subscription
+        accessCount: -1,
         planName: 'Pro Plan',
-        isMonthly: true
+        isMonthly: true,
       },
-      voice_tutor: { 
+      voice_tutor: {
         amount: 500000, // ₦5000 in kobo for Voice Tutor
         currency: 'NGN',
-        accessCount: -1, // Unlimited for monthly subscription
+        accessCount: -1,
         planName: 'Voice Tutor Premium',
-        isMonthly: true
-      }
+        isMonthly: true,
+      },
     };
 
-    return pricingPlans[featureType];
+    return pricingPlans[featureType] || pricingPlans.manual_test;
   }
 
   /**
-   * Create a payment session for a feature using Flutterwave
+   * Create a payment session and return checkout details.
    */
-  static async createPaymentSession(featureType: FeatureType): Promise<string | null> {
+  static async initiatePaymentSession(featureType: FeatureType): Promise<InitiatedPaymentSession | null> {
+    let createdPaymentId: string | null = null;
+
     try {
       const { data: { user } } = await supabase.auth.getUser();
       if (!user) {
@@ -181,16 +181,15 @@ export class BillingService {
         return null;
       }
 
-      // Get pricing for the feature
+      if (!user.email) {
+        toast.error('A verified account email is required to process payment');
+        return null;
+      }
+
       const pricing = this.getFeaturePricing(featureType);
-      
-      console.log('Creating payment session with pricing:', pricing);
-      
-      // Calculate expiry date (1 month from now)
       const expiryDate = new Date();
       expiryDate.setMonth(expiryDate.getMonth() + 1);
-      
-      // Create payment record
+
       const { data: payment, error } = await supabase
         .from('user_payments')
         .insert({
@@ -199,128 +198,129 @@ export class BillingService {
           amount: pricing.amount,
           currency: pricing.currency,
           status: 'pending',
-          expires_at: expiryDate.toISOString()
+          expires_at: expiryDate.toISOString(),
         })
         .select()
         .single();
 
-      if (error) {
+      if (error || !payment) {
         console.error('Error creating payment record:', error);
         toast.error('Failed to create payment session');
         return null;
       }
 
-      console.log('Payment record created:', payment);
+      createdPaymentId = payment.id;
 
-      // Call Flutterwave payment edge function
+      const userName =
+        user.user_metadata?.full_name ||
+        user.user_metadata?.name ||
+        user.email.split('@')[0];
+
       const { data: paymentData, error: paymentError } = await supabase.functions.invoke('flutterwave-payment', {
         body: {
           paymentId: payment.id,
-          amount: pricing.amount / 100, // Convert from kobo to naira
+          amount: pricing.amount / 100,
           currency: pricing.currency,
-          featureType: featureType,
-          userEmail: user.email
-        }
+          featureType,
+          userEmail: user.email,
+          userName,
+          frontendUrl: typeof window !== 'undefined' ? window.location.origin : undefined,
+        },
       });
 
-      if (paymentError || !paymentData) {
-        console.error('Error initiating Flutterwave payment:', paymentError);
-        toast.error('Failed to initiate payment. Please try again.');
-        return null;
-      }
-
-      console.log('Flutterwave payment response:', paymentData);
-
-      // Open payment link - Enhanced iOS-friendly approach
-      if (paymentData.success && paymentData.link) {
-        // Detect iOS devices
-        const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent);
-        
-        if (isIOS) {
-          // For iOS: Use window.location to navigate directly in the same tab
-          // This is the most reliable method for iOS Safari
-          toast.info('Redirecting to payment page...');
-          window.location.href = paymentData.link;
-        } else {
-          // For other devices: Use anchor element approach
-          const link = document.createElement('a');
-          link.href = paymentData.link;
-          link.target = '_blank';
-          link.rel = 'noopener noreferrer';
-          document.body.appendChild(link);
-          link.click();
-          document.body.removeChild(link);
-          toast.success('Payment page opened in new tab');
+      if (paymentError || !paymentData?.success || !paymentData?.link) {
+        let errorMsg = paymentData?.error || paymentError?.message || 'Failed to initiate payment';
+        const ctx = (paymentError as { context?: { json?: () => Promise<{ error?: string }> } } | null)?.context;
+        if (ctx && typeof ctx.json === 'function') {
+          try {
+            const errJson = await ctx.json();
+            if (errJson?.error) errorMsg = errJson.error;
+          } catch {
+            // Ignore non-JSON error body
+          }
         }
-      } else {
-        toast.error('Failed to get payment link');
+
+        // Clean up pending row as failed so user doesn't accumulate stale pending records
+        await supabase
+          .from('user_payments')
+          .update({ status: 'failed' })
+          .eq('id', payment.id)
+          .eq('status', 'pending');
+
+        toast.error(errorMsg);
         return null;
       }
 
-      return payment.id;
+      // Persist txRef client-side too as fallback if service role wasn't configured
+      if (paymentData.txRef) {
+        await supabase
+          .from('user_payments')
+          .update({ stripe_session_id: paymentData.txRef })
+          .eq('id', payment.id);
+      }
+
+      return {
+        paymentId: payment.id,
+        link: paymentData.link,
+        txRef: paymentData.txRef || '',
+      };
     } catch (error) {
       console.error('Error creating payment session:', error);
-      toast.error('Failed to create payment session');
+      if (createdPaymentId) {
+        await supabase
+          .from('user_payments')
+          .update({ status: 'failed' })
+          .eq('id', createdPaymentId)
+          .eq('status', 'pending');
+      }
+      toast.error('Failed to initiate payment session. Please try again.');
       return null;
     }
   }
 
   /**
-   * Complete a payment and grant feature access
+   * Create a payment session and redirect to Flutterwave checkout.
    */
-  static async completePayment(paymentId: string, featureType: FeatureType): Promise<void> {
+  static async createPaymentSession(featureType: FeatureType): Promise<string | null> {
+    const session = await this.initiatePaymentSession(featureType);
+    if (!session) return null;
+
+    toast.info('Redirecting to Flutterwave payment checkout...');
+    window.location.assign(session.link);
+    return session.paymentId;
+  }
+
+  /**
+   * Manually verify a Flutterwave transaction via the callback edge function.
+   */
+  static async verifyPayment(params: {
+    paymentId?: string | null;
+    transactionId?: string | null;
+    txRef?: string | null;
+    featureType?: string | null;
+  }): Promise<{ success: boolean; status?: string; payment_id?: string; feature_type?: string; message?: string }> {
     try {
-      const pricing = this.getFeaturePricing(featureType);
-      
-      // Update payment status
-      const { error: paymentError } = await supabase
-        .from('user_payments')
-        .update({
-          status: 'completed',
-          completed_at: new Date().toISOString()
-        })
-        .eq('id', paymentId);
+      const { data, error } = await supabase.functions.invoke('flutterwave-callback', {
+        body: {
+          payment_id: params.paymentId || undefined,
+          transaction_id: params.transactionId || undefined,
+          tx_ref: params.txRef || undefined,
+          feature_type: params.featureType || undefined,
+          frontend_url: typeof window !== 'undefined' ? window.location.origin : undefined,
+          status: 'successful',
+        },
+      });
 
-      if (paymentError) {
-        console.error('Error updating payment:', paymentError);
-        return;
+      if (error) {
+        return { success: false, message: error.message || 'Verification failed' };
       }
 
-      // Get user from payment
-      const { data: payment } = await supabase
-        .from('user_payments')
-        .select('user_id')
-        .eq('id', paymentId)
-        .single();
-
-      if (!payment) return;
-
-      // Calculate expiry date (1 month from now)
-      const expiryDate = new Date();
-      expiryDate.setMonth(expiryDate.getMonth() + 1);
-
-      // Grant or update feature access with unlimited access for monthly subscription
-      const { error: accessError } = await supabase
-        .from('user_feature_access')
-        .upsert({
-          user_id: payment.user_id,
-          feature_type: featureType,
-          access_count: -1, // Unlimited for monthly subscription
-          unlimited_access: true,
-          expires_at: expiryDate.toISOString(),
-          updated_at: new Date().toISOString()
-        }, {
-          onConflict: 'user_id,feature_type'
-        });
-
-      if (accessError) {
-        console.error('Error granting feature access:', accessError);
-        return;
-      }
-
-      toast.success(`Payment completed! You now have unlimited ${featureType.replace('_', ' ')} access for 1 month.`);
-    } catch (error) {
-      console.error('Error completing payment:', error);
+      return data || { success: false, message: 'No verification response received' };
+    } catch (err) {
+      return {
+        success: false,
+        message: err instanceof Error ? err.message : 'Verification request failed',
+      };
     }
   }
 

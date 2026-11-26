@@ -39,6 +39,8 @@ import AdminCourseMaterials from "./pages/admin/AdminCourseMaterials";
 import TutorialInfo from "./pages/TutorialInfo";
 import TutorialCategoriesPage from "./pages/TutorialCategoriesPage";
 import OrdersPage from "./pages/OrdersPage";
+import Pricing from "./pages/Pricing";
+import MarketplacePage from "./pages/MarketplacePage";
 
 import NotFound from "./pages/NotFound";
 import PaymentSuccess from "./pages/payment/PaymentSuccess";
@@ -232,6 +234,13 @@ const AppRoutes = () => {
           {/* Public routes that don't require authentication */}
           <Route path="/" element={<PWARootRedirect />} />
           <Route path="/cbt/library" element={<Library />} />
+          <Route path="/pricing" element={<Pricing />} />
+          <Route path="/marketplace" element={<MarketplacePage />} />
+          <Route path="/orders" element={
+            <ProtectedRoute>
+              <OrdersPage />
+            </ProtectedRoute>
+          } />
           <Route path="/contact" element={<ContactPage />} />
           <Route path="/cbt/jamb" element={<JambMode />} />
           <Route path="/cbt/jamb-challenge" element={<JambChallengeLeaderboard />} />

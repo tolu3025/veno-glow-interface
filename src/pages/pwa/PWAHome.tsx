@@ -12,7 +12,8 @@ import {
   Gamepad2, 
   FileUp, 
   FileQuestion, 
-  BarChart3
+  BarChart3,
+  Library
 } from 'lucide-react';
 
 const apps = [
@@ -20,6 +21,7 @@ const apps = [
   { icon: Bot, label: 'AI Assistant', href: '/ai-assistant', gradient: 'bg-gradient-to-br from-pink-500 to-rose-500' },
   { icon: Gamepad2, label: 'Challenge', href: '/cbt/streak-challenge', gradient: 'bg-gradient-to-br from-green-500 to-green-600' },
   { icon: FileUp, label: 'Course Material', href: '/cbt/course-material-test', gradient: 'bg-gradient-to-br from-cyan-500 to-blue-500' },
+  { icon: Library, label: 'Offline Library', href: '/cbt/library', gradient: 'bg-gradient-to-br from-teal-500 to-emerald-600' },
   { icon: FileQuestion, label: 'Past Q\'s', href: '/cbt/past-questions', gradient: 'bg-gradient-to-br from-indigo-500 to-indigo-600' },
   { icon: BarChart3, label: 'Analytics', href: '/cbt/analytics', gradient: 'bg-gradient-to-br from-emerald-500 to-emerald-600' },
 ];
