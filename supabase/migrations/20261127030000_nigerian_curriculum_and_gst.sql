@@ -3,12 +3,19 @@
 DELETE FROM public.course_materials
 WHERE course_name IN (
   'American Government 4e',
+  'American History',
   'U.S. History',
+  'US History',
   'College Success',
   'College Success Concise',
+  'Preparing for College Success',
   'Business Law I Essentials 2e',
   'Introduction to Intellectual Property'
 )
+OR course_name ILIKE '%College Success%'
+OR course_name ILIKE '%U.S. History%'
+OR course_name ILIKE '%American History%'
+OR course_name ILIKE '%American Government%'
 OR file_url LIKE '%American_Government%'
 OR file_url LIKE '%US_History%'
 OR file_url LIKE '%college-success%';

@@ -4,6 +4,18 @@ import { generateCourseTextbookPdfBlob } from '@/utils/coursePdfGenerator';
 export type LibraryItemSource = 'course_material' | 'past_question' | 'local_upload';
 export type SyncItemStatus = 'synced' | 'outdated' | 'error';
 
+const EXCLUDED_FOREIGN_COURSE_PATTERNS = [
+  /college\s*success/i,
+  /u\.?s\.?\s*history/i,
+  /american\s*history/i,
+  /american\s*government/i,
+];
+
+function isExcludedForeignCourse(title?: string | null, fileUrl?: string | null): boolean {
+  const haystack = `${title || ''} ${fileUrl || ''}`;
+  return EXCLUDED_FOREIGN_COURSE_PATTERNS.some((pattern) => pattern.test(haystack));
+}
+
 export interface LibraryCatalogItem {
   id: string;
   source: LibraryItemSource;
@@ -393,7 +405,9 @@ export class OfflineLibraryService {
     lastCatalogSyncAt?: string;
   }> {
     if (!isOnline()) {
-      const cached = await idbGetAll<LibraryCatalogItem>(STORE_CATALOG);
+      const cached = (await idbGetAll<LibraryCatalogItem>(STORE_CATALOG)).filter(
+        (item) => !isExcludedForeignCourse(item.title || item.course_name, item.file_url)
+      );
       const lastCatalogSyncAt = await getMetaValue(META_LAST_CATALOG_SYNC);
       return { items: cached, fromCache: true, lastCatalogSyncAt };
     }
@@ -414,21 +428,23 @@ export class OfflineLibraryService {
         throw courseRes.error;
       }
 
-      const courseItems: LibraryCatalogItem[] = (courseRes.data || []).map((c) => ({
-        id: c.id,
-        source: 'course_material',
-        title: c.course_name || c.course_title,
-        course_code: c.course_code,
-        course_name: c.course_name,
-        course_title: c.course_title,
-        subject: c.department || c.course_code,
-        institution: c.institution,
-        department: c.department,
-        file_url: c.file_url,
-        file_content: c.file_content,
-        created_at: c.created_at,
-        updated_at: c.updated_at,
-      }));
+      const courseItems: LibraryCatalogItem[] = (courseRes.data || [])
+        .filter((c) => !isExcludedForeignCourse(c.course_name || c.course_title, c.file_url))
+        .map((c) => ({
+          id: c.id,
+          source: 'course_material',
+          title: c.course_name || c.course_title,
+          course_code: c.course_code,
+          course_name: c.course_name,
+          course_title: c.course_title,
+          subject: c.department || c.course_code,
+          institution: c.institution,
+          department: c.department,
+          file_url: c.file_url,
+          file_content: c.file_content,
+          created_at: c.created_at,
+          updated_at: c.updated_at,
+        }));
 
       const pastItems: LibraryCatalogItem[] = (pastRes.data || []).map((p) => ({
         id: p.id,

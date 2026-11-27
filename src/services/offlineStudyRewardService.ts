@@ -243,7 +243,7 @@ export class OfflineStudyRewardService {
     );
     if (pending.length === 0) return 0;
 
-    const payload = pending.map((s) => ({
+    const basePayload = pending.map((s) => ({
       user_id: userId,
       client_session_id: s.clientSessionId,
       page: s.page,
@@ -251,15 +251,27 @@ export class OfflineStudyRewardService {
       course_id: s.courseId || null,
       course_code: s.courseCode || null,
       duration_seconds: Math.min(43200, Math.max(0, Math.round(s.durationSeconds))),
-      verified_interactions: Math.max(1, Math.round(s.verifiedInteractions ?? 1)),
-      is_activity_verified: true,
       started_at: s.startedAt,
       ended_at: s.endedAt,
     }));
 
-    const { error } = await dynamicSupabase
+    const payload = basePayload.map((row, idx) => ({
+      ...row,
+      verified_interactions: Math.max(1, Math.round(pending[idx].verifiedInteractions ?? 1)),
+      is_activity_verified: true,
+    }));
+
+    let { error } = await dynamicSupabase
       .from('offline_study_sessions')
       .upsert(payload, { onConflict: 'user_id,client_session_id' });
+
+    // Backward compatibility if migration 20261127040000 has not been applied yet
+    if (error && /verified_interactions|is_activity_verified|column/i.test(error.message)) {
+      const retry = await dynamicSupabase
+        .from('offline_study_sessions')
+        .upsert(basePayload, { onConflict: 'user_id,client_session_id' });
+      error = retry.error;
+    }
 
     if (error) {
       console.warn('Could not sync offline study sessions yet:', error.message);
@@ -383,9 +395,25 @@ export class OfflineStudyRewardService {
     });
 
     if (error) {
+      let errorMsg = error.message || 'Failed to submit data claim';
+      const ctx = (error as { context?: { json?: () => Promise<{ error?: string; message?: string }>; text?: () => Promise<string> } } | null)?.context;
+      if (ctx) {
+        try {
+          if (typeof ctx.json === 'function') {
+            const errJson = await ctx.json();
+            if (errJson?.error) errorMsg = errJson.error;
+            else if (errJson?.message) errorMsg = errJson.message;
+          } else if (typeof ctx.text === 'function') {
+            const raw = await ctx.text();
+            if (raw) errorMsg = raw;
+          }
+        } catch {
+          // Ignore non-JSON error body
+        }
+      }
       return {
         success: false,
-        message: error.message || 'Failed to submit data claim',
+        message: errorMsg,
       };
     }
 
