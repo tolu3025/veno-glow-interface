@@ -48,7 +48,13 @@ function splitSentences(text: string): string[] {
   const rawSentences = normalized.split(/(?<=[.!?])\s+(?=[A-Z0-9])/);
   return rawSentences
     .map((s) => s.trim())
-    .filter((s) => s.length >= 35 && s.length <= 280 && !/^page\s+\d+/i.test(s));
+    .filter(
+      (s) =>
+        s.length >= 35 &&
+        s.length <= 280 &&
+        !/^page\s+\d+/i.test(s) &&
+        !/(openstax|creative commons|cc by|official.*reader|https?:\/\/|white screen|open educational resource)/i.test(s)
+    );
 }
 
 function extractCandidateTerms(text: string): string[] {

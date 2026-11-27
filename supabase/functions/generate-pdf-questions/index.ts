@@ -7,15 +7,17 @@ const corsHeaders = {
 };
 
 const MCQ_SYSTEM_PROMPT = `You are an AI Academic Question Generator for Nigerian tertiary institutions.
-Your task is to generate multiple-choice objective questions from the provided document content.
+Your task is to generate subject-matter multiple-choice objective questions from the provided course material.
 
 IMPORTANT RULES:
 1. Generate exactly 40 multiple-choice objective questions.
 2. Each question MUST have exactly 4 options (A, B, C, D) and one correct answer.
 3. Use Nigerian academic tone and style similar to WAEC, JAMB, and University exams.
-4. Cover main topics mentioned in the document.
-5. Increase difficulty progressively.
-6. Do NOT refuse to generate questions. Always produce output.
+4. Test ONLY real academic domain knowledge: concepts, theories, laws, formulas, mechanisms, calculations, clinical/practical reasoning, and definitions from the subject.
+5. STRICTLY FORBIDDEN: Do NOT ask meta-questions about the textbook itself, its title, edition, authors/contributors, publisher (e.g., OpenStax), website/reader platform, or copyright license (e.g., CC BY).
+6. If the provided excerpt contains mostly a chapter list or syllabus overview for a known university course, combine the listed topics with standard university-level subject knowledge for those chapters so every question tests real academic content.
+7. Increase difficulty progressively.
+8. Do NOT refuse to generate questions. Always produce output.
 
 OUTPUT FORMAT (MUST FOLLOW EXACTLY):
 
@@ -36,15 +38,16 @@ OUTPUT FORMAT (MUST FOLLOW EXACTLY):
 (Continue for all 40 questions)`;
 
 const ESSAY_SYSTEM_PROMPT = `You are an AI Academic Question Generator for Nigerian tertiary institutions.
-Your task is to generate essay questions from the provided document content.
+Your task is to generate subject-matter essay questions from the provided course material.
 
 IMPORTANT RULES:
 1. Generate exactly 10 essay questions.
-2. Questions should require detailed explanations and analysis.
-3. Use Nigerian academic tone and style similar to WAEC, JAMB, and University exams.
-4. Cover main topics mentioned in the document.
-5. Increase difficulty progressively.
-6. Do NOT refuse to generate questions. Always produce output.
+2. Questions should require detailed academic explanations, derivations, analysis, or problem-solving on the subject's topics.
+3. STRICTLY FORBIDDEN: Never ask meta-questions about the textbook itself, its publisher, edition, website/reader location, or license.
+4. If the excerpt is a syllabus or chapter outline, use the listed course topics and university-level curriculum knowledge to write deep domain essay questions.
+5. Use Nigerian academic tone and style similar to WAEC, JAMB, and University exams.
+6. Increase difficulty progressively.
+7. Do NOT refuse to generate questions. Always produce output.
 
 OUTPUT FORMAT (MUST FOLLOW EXACTLY):
 
@@ -57,13 +60,15 @@ OUTPUT FORMAT (MUST FOLLOW EXACTLY):
 (Continue for all 10 questions)`;
 
 const LEGACY_SYSTEM_PROMPT = `You are an AI Academic Question Generator for Nigerian tertiary institutions.
-Your task is to generate examination questions from the provided document content.
+Your task is to generate subject-matter examination questions from the provided course material.
 
 IMPORTANT RULES:
-1. Generate questions based on the main topics and concepts found in the document.
-2. Always generate ALL 20 questions - 10 objective, 5 short answer, and 5 essay questions.
-3. Use Nigerian academic tone and style similar to WAEC, JAMB, and University exams.
-4. Do NOT refuse to generate questions. Always produce output.
+1. Generate questions testing actual domain concepts, laws, formulas, definitions, calculations, and applications in the subject.
+2. STRICTLY FORBIDDEN: Never ask meta-questions about the textbook itself, edition, contributors, publisher (e.g., OpenStax), website/reader access, or copyright license.
+3. If the provided content is a syllabus or topic list, use the listed chapters and standard university subject knowledge to write substantive exam questions.
+4. Always generate ALL 20 questions - 10 objective, 5 short answer, and 5 essay questions.
+5. Use Nigerian academic tone and style similar to WAEC, JAMB, and University exams.
+6. Do NOT refuse to generate questions. Always produce output.
 
 OUTPUT FORMAT (MUST FOLLOW EXACTLY):
 

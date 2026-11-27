@@ -57,6 +57,7 @@ import {
   SyncedOfflineCourse,
 } from "@/services/offlineLibraryService";
 import { TopicLibraryBuilder } from "@/components/cbt/TopicLibraryBuilder";
+import { OfflineDataRewardCard } from "@/components/cbt/OfflineDataRewardCard";
 import { toast } from "sonner";
 
 function formatBytes(bytes: number): string {
@@ -521,6 +522,15 @@ const Library = () => {
           </CardContent>
         </Card>
       </div>
+
+      {/* Offline Study Network Data Reward (500 MB / hour) */}
+      <OfflineDataRewardCard
+        page="library"
+        activityType="reading"
+        courseId={readerCourse?.id}
+        courseCode={readerCourse?.course_code}
+        isOnline={isOnline}
+      />
 
       {/* Search and Filter */}
       <div className="space-y-3">

@@ -50,6 +50,7 @@ import {
   SyncedOfflineCourse,
 } from '@/services/offlineLibraryService';
 import { OfflineCourseTestService } from '@/services/offlineCourseTestService';
+import { OfflineDataRewardCard } from '@/components/cbt/OfflineDataRewardCard';
 import { useStreak } from '@/providers/StreakProvider';
 import { toast } from 'sonner';
 
@@ -382,6 +383,14 @@ const OfflineCourses: React.FC = () => {
 
     return (
       <div className="container mx-auto px-4 py-6 max-w-5xl space-y-6">
+        <OfflineDataRewardCard
+          page="offline-courses"
+          activityType="testing"
+          courseId={activeTest.courseId}
+          courseCode={activeTest.course_code}
+          isOnline={isOnline}
+        />
+
         {/* Top Exam Bar */}
         <div className="sticky top-14 z-30 bg-background/95 backdrop-blur border rounded-xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-sm">
           <div className="flex items-center gap-3 min-w-0">
@@ -777,6 +786,14 @@ const OfflineCourses: React.FC = () => {
         </div>
 
         {/* Reading Progress Bar */}
+        <OfflineDataRewardCard
+          page="offline-courses"
+          activityType="reading"
+          courseId={studyingCourse.id}
+          courseCode={studyingCourse.course_code}
+          isOnline={isOnline}
+        />
+
         <Card>
           <CardContent className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
             <div className="flex items-center gap-3 flex-1">
@@ -1031,6 +1048,13 @@ const OfflineCourses: React.FC = () => {
           </CardContent>
         </Card>
       </div>
+
+      {/* Offline Study Network Data Reward (500 MB / hour) */}
+      <OfflineDataRewardCard
+        page="offline-courses"
+        activityType="reading"
+        isOnline={isOnline}
+      />
 
       {/* Tabs */}
       <Tabs value={activeTab} onValueChange={setActiveTab}>
