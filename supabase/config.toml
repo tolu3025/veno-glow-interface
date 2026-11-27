@@ -78,3 +78,6 @@ verify_jwt = false
 
 [functions.fetch-jamb-questions]
 verify_jwt = false
+
+[functions.openstax-catalog]
+verify_jwt = false

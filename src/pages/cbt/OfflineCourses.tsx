@@ -87,6 +87,7 @@ const OfflineCourses: React.FC = () => {
   const [activeTab, setActiveTab] = useState('courses');
   const [searchTerm, setSearchTerm] = useState('');
   const [departmentFilter, setDepartmentFilter] = useState('all');
+  const [levelFilter, setLevelFilter] = useState('all');
   const [syncFilter, setSyncFilter] = useState('all');
 
   // Study mode state
@@ -163,6 +164,15 @@ const OfflineCourses: React.FC = () => {
       if (syncFilter === 'synced' && !isSynced) return false;
       if (syncFilter === 'not_synced' && isSynced) return false;
       if (departmentFilter !== 'all' && course.department !== departmentFilter) return false;
+      if (levelFilter !== 'all') {
+        const levelDigit = levelFilter.charAt(0);
+        const courseText = `${course.course_title || ''} ${course.course_code || ''}`.toLowerCase();
+        const matchesExplicitLevel = courseText.includes(levelFilter.toLowerCase());
+        const matchesCodeDigit = new RegExp(`\\b[a-z]{2,4}\\s*${levelDigit}\\d{2}\\b`, 'i').test(
+          course.course_code || ''
+        );
+        if (!matchesExplicitLevel && !matchesCodeDigit) return false;
+      }
 
       if (searchTerm.trim()) {
         const q = searchTerm.toLowerCase();
@@ -182,7 +192,7 @@ const OfflineCourses: React.FC = () => {
 
       return true;
     });
-  }, [courseMaterials, syncedMap, syncFilter, departmentFilter, searchTerm]);
+  }, [courseMaterials, syncedMap, syncFilter, departmentFilter, levelFilter, searchTerm]);
 
   const unsyncedCourses = useMemo(
     () => courseMaterials.filter((c) => !syncedMap.has(c.id) || !(testsByCourseId.get(c.id)?.length)),
@@ -1059,6 +1069,18 @@ const OfflineCourses: React.FC = () => {
                     {dept}
                   </SelectItem>
                 ))}
+              </SelectContent>
+            </Select>
+            <Select value={levelFilter} onValueChange={setLevelFilter}>
+              <SelectTrigger className="w-full sm:w-[155px]">
+                <SelectValue placeholder="Level" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">All Levels</SelectItem>
+                <SelectItem value="100 Level">100 Level</SelectItem>
+                <SelectItem value="200 Level">200 Level</SelectItem>
+                <SelectItem value="300 Level">300 Level</SelectItem>
+                <SelectItem value="400 Level">400 Level</SelectItem>
               </SelectContent>
             </Select>
             <Select value={syncFilter} onValueChange={setSyncFilter}>

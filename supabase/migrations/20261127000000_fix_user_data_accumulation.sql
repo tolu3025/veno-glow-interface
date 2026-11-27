@@ -14,22 +14,58 @@ BEGIN
       ON public.user_profiles
       FOR SELECT
       TO authenticated
-      USING (user_id = auth.uid() OR id = auth.uid() OR is_current_user_admin_secure() OR is_admin_by_email());
+      USING (
+        user_id = auth.uid()
+        OR id = auth.uid()
+        OR (auth.jwt() ->> 'email') = 'williamsbenjaminacc@gmail.com'
+        OR EXISTS (
+          SELECT 1 FROM public.user_roles ur
+          WHERE ur.user_id = auth.uid()
+            AND ur.role IN ('admin'::app_role, 'superadmin'::app_role)
+        )
+      );
 
     DROP POLICY IF EXISTS "Users can insert their own profile" ON public.user_profiles;
     CREATE POLICY "Users can insert their own profile"
       ON public.user_profiles
       FOR INSERT
       TO authenticated
-      WITH CHECK (user_id = auth.uid() OR id = auth.uid() OR is_current_user_admin_secure() OR is_admin_by_email());
+      WITH CHECK (
+        user_id = auth.uid()
+        OR id = auth.uid()
+        OR (auth.jwt() ->> 'email') = 'williamsbenjaminacc@gmail.com'
+        OR EXISTS (
+          SELECT 1 FROM public.user_roles ur
+          WHERE ur.user_id = auth.uid()
+            AND ur.role IN ('admin'::app_role, 'superadmin'::app_role)
+        )
+      );
 
     DROP POLICY IF EXISTS "Users can update their own profile" ON public.user_profiles;
     CREATE POLICY "Users can update their own profile"
       ON public.user_profiles
       FOR UPDATE
       TO authenticated
-      USING (user_id = auth.uid() OR id = auth.uid() OR is_current_user_admin_secure() OR is_admin_by_email())
-      WITH CHECK (user_id = auth.uid() OR id = auth.uid() OR is_current_user_admin_secure() OR is_admin_by_email());
+      USING (
+        user_id = auth.uid()
+        OR id = auth.uid()
+        OR (auth.jwt() ->> 'email') = 'williamsbenjaminacc@gmail.com'
+        OR EXISTS (
+          SELECT 1 FROM public.user_roles ur
+          WHERE ur.user_id = auth.uid()
+            AND ur.role IN ('admin'::app_role, 'superadmin'::app_role)
+        )
+      )
+      WITH CHECK (
+        user_id = auth.uid()
+        OR id = auth.uid()
+        OR (auth.jwt() ->> 'email') = 'williamsbenjaminacc@gmail.com'
+        OR EXISTS (
+          SELECT 1 FROM public.user_roles ur
+          WHERE ur.user_id = auth.uid()
+            AND ur.role IN ('admin'::app_role, 'superadmin'::app_role)
+        )
+      );
   END IF;
 END $$;
 

@@ -3,7 +3,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { Upload, Trash2, FileText, School, BookOpen, Loader2, Download, AlertCircle } from 'lucide-react';
+import { Upload, Trash2, FileText, School, BookOpen, Loader2, Download, AlertCircle, GraduationCap } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { supabase } from '@/integrations/supabase/client';
 import { toast } from 'sonner';
@@ -11,6 +11,7 @@ import { useAuth } from '@/hooks/useAuth';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger } from '@/components/ui/alert-dialog';
 import { Progress } from '@/components/ui/progress';
+import { OpenStaxImportDialog } from '@/components/admin/OpenStaxImportDialog';
 
 interface CourseMaterial {
   id: string;
@@ -42,6 +43,7 @@ const AdminCourseMaterials = () => {
   const [uploadProgress, setUploadProgress] = useState(0);
   const [uploadStage, setUploadStage] = useState('');
   const [uploadDialogOpen, setUploadDialogOpen] = useState(false);
+  const [openstaxDialogOpen, setOpenstaxDialogOpen] = useState(false);
   const [uploadError, setUploadError] = useState<string | null>(null);
 
   // Form state
@@ -182,13 +184,17 @@ const AdminCourseMaterials = () => {
       setUploadProgress(80);
       setUploadStage('Saving to database...');
 
-      // Sanitize text to remove unsupported Unicode escape sequences
-      // Remove NULL bytes, invalid unicode, and control characters
-      extractedText = extractedText
-        .replace(/\u0000/g, '') // Remove NULL bytes
-        .replace(/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/g, '') // Remove control chars except \t, \n, \r
-        .replace(/\\u0000/g, '') // Remove escaped NULL
-        .replace(/[^\x20-\x7E\xA0-\xFF\u0100-\uFFFF\n\r\t]/g, ' ') // Keep printable chars only
+      const rawText = typeof extractedText === 'string' ? extractedText : String(extractedText || '');
+      // Sanitize text to remove unsupported Unicode escape sequences and control characters
+      extractedText = Array.from(rawText.replace(/\\u0000/g, ''))
+        .map((ch) => {
+          const code = ch.charCodeAt(0);
+          if (code === 0 || (code < 32 && code !== 9 && code !== 10 && code !== 13) || (code >= 127 && code < 160)) {
+            return ' ';
+          }
+          return ch;
+        })
+        .join('')
         .replace(/\s+/g, ' ') // Normalize whitespace
         .trim()
         .substring(0, 50000); // Limit stored text
@@ -300,16 +306,25 @@ const AdminCourseMaterials = () => {
             Upload and manage class documents for question generation
           </p>
         </div>
-        <Dialog open={uploadDialogOpen} onOpenChange={(open) => {
-          setUploadDialogOpen(open);
-          if (!open) resetForm();
-        }}>
-          <DialogTrigger asChild>
-            <Button className="w-full sm:w-auto">
-              <Upload className="h-4 w-4 mr-2" />
-              Upload Material
-            </Button>
-          </DialogTrigger>
+        <div className="flex flex-col sm:flex-row gap-2 w-full sm:w-auto">
+          <Button
+            variant="outline"
+            className="w-full sm:w-auto"
+            onClick={() => setOpenstaxDialogOpen(true)}
+          >
+            <GraduationCap className="h-4 w-4 mr-2" />
+            Import OpenStax (100L+)
+          </Button>
+          <Dialog open={uploadDialogOpen} onOpenChange={(open) => {
+            setUploadDialogOpen(open);
+            if (!open) resetForm();
+          }}>
+            <DialogTrigger asChild>
+              <Button className="w-full sm:w-auto">
+                <Upload className="h-4 w-4 mr-2" />
+                Upload Material
+              </Button>
+            </DialogTrigger>
           <DialogContent className="sm:max-w-md max-h-[90vh] overflow-y-auto">
             <DialogHeader>
               <DialogTitle>Upload Course Material</DialogTitle>
@@ -428,7 +443,16 @@ const AdminCourseMaterials = () => {
             </div>
           </DialogContent>
         </Dialog>
+        </div>
       </div>
+
+      <OpenStaxImportDialog
+        open={openstaxDialogOpen}
+        onOpenChange={setOpenstaxDialogOpen}
+        existingMaterials={materials}
+        userId={user?.id}
+        onImportComplete={fetchMaterials}
+      />
 
       {/* Statistics */}
       <div className="grid gap-4 grid-cols-1 sm:grid-cols-3">
