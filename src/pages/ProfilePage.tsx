@@ -12,6 +12,7 @@ import { useNavigate } from 'react-router-dom';
 import { toast } from 'sonner';
 import AppNavigation from "@/components/cbt/AppNavigation";
 import ProfileEditor from "@/components/profile/ProfileEditor";
+import { OfflineDataRewardCard } from "@/components/cbt/OfflineDataRewardCard";
 import { supabase } from "@/integrations/supabase/client";
 import { ensureUserProfile, normalizeActivities, UserActivityItem } from "@/utils/activityHelpers";
 
@@ -351,6 +352,12 @@ const ProfilePage = () => {
           <ProfileEditor 
             open={isEditModalOpen}
             onClose={() => setIsEditModalOpen(false)}
+          />
+
+          <OfflineDataRewardCard
+            page="offline-courses"
+            activityType="reading"
+            trackSession={false}
           />
           
           <div className="grid md:grid-cols-3 gap-4">

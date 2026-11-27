@@ -1,7 +1,8 @@
 import { useNavigate } from "react-router-dom";
 import { motion } from "framer-motion";
 import { Button } from "@/components/ui/button";
-import { ArrowLeft, GraduationCap, BookOpen, PlusCircle, FileUp, Trophy, Library } from "lucide-react";
+import { ArrowLeft, GraduationCap, BookOpen, PlusCircle, FileUp, Trophy, Library, Wifi } from "lucide-react";
+import { OfflineDataRewardCard } from "@/components/cbt/OfflineDataRewardCard";
 
 const CBTIndex = () => {
   const navigate = useNavigate();
@@ -148,7 +149,29 @@ const CBTIndex = () => {
                 </div>
               </div>
             </Button>
+
+            <Button
+              onClick={() => navigate('/cbt/data-rewards')}
+              variant="outline"
+              className="w-full justify-start h-auto p-4 border hover:scale-[1.01] transition-all"
+            >
+              <div className="flex items-center gap-3 w-full">
+                <div className="p-2 bg-emerald-100 dark:bg-emerald-900/30 rounded-lg">
+                  <Wifi size={18} className="text-emerald-600 dark:text-emerald-400" />
+                </div>
+                <div className="text-left">
+                  <p className="font-medium text-sm">Claim Network Data (500 MB / hr)</p>
+                  <p className="text-xs text-muted-foreground">Check collated offline study hours &amp; claim mobile data</p>
+                </div>
+              </div>
+            </Button>
           </div>
+
+          <OfflineDataRewardCard
+            page="offline-courses"
+            activityType="reading"
+            trackSession={false}
+          />
         </motion.div>
       </div>
     </div>

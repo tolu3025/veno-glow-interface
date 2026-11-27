@@ -10,6 +10,7 @@ import {
   OfflineTestAttempt,
 } from '@/services/offlineLibraryService';
 import { OfflineCourseTestService } from '@/services/offlineCourseTestService';
+import { downloadGeneratedCoursePdf } from '@/utils/coursePdfGenerator';
 import { toast } from 'sonner';
 
 export function useOfflineLibrary() {
@@ -401,16 +402,8 @@ export function useOfflineLibrary() {
     }
 
     if (course.file_content) {
-      const blob = new Blob([course.file_content], { type: 'text/plain;charset=utf-8' });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = `${course.course_code || course.title}.txt`;
-      document.body.appendChild(a);
-      a.click();
-      document.body.removeChild(a);
-      setTimeout(() => URL.revokeObjectURL(url), 1000);
-      toast.success('Course text downloaded');
+      downloadGeneratedCoursePdf(course);
+      toast.success('Course textbook PDF downloaded');
       return;
     }
 

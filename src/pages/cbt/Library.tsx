@@ -58,6 +58,7 @@ import {
 } from "@/services/offlineLibraryService";
 import { TopicLibraryBuilder } from "@/components/cbt/TopicLibraryBuilder";
 import { OfflineDataRewardCard } from "@/components/cbt/OfflineDataRewardCard";
+import { downloadGeneratedCoursePdf } from "@/utils/coursePdfGenerator";
 import { toast } from "sonner";
 
 function formatBytes(bytes: number): string {
@@ -262,6 +263,12 @@ const Library = () => {
 
     if (!isOnline) {
       await syncSingleCourse(item);
+      return;
+    }
+
+    if (item.file_url?.startsWith("generated://") && item.file_content) {
+      downloadGeneratedCoursePdf(item);
+      toast.success("Course textbook PDF downloaded");
       return;
     }
 

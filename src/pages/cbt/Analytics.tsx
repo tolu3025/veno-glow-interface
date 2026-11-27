@@ -1,18 +1,34 @@
-
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/providers/AuthProvider';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
-import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, PieChart, Pie, Cell, LineChart, Line } from 'recharts';
+import {
+  BarChart,
+  Bar,
+  XAxis,
+  YAxis,
+  Tooltip,
+  ResponsiveContainer,
+  PieChart,
+  Pie,
+  Cell,
+  LineChart,
+  Line,
+} from 'recharts';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
-import { BarChart3, Trophy, Clock, PieChart as PieChartIcon, ArrowUp, BookOpen } from 'lucide-react';
+import { BarChart3, Trophy, Clock, PieChart as PieChartIcon, ArrowUp, BookOpen, LogIn, Award } from 'lucide-react';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { Progress } from '@/components/ui/progress';
 import { motion } from 'framer-motion';
-import AppNavigation from "@/components/cbt/AppNavigation";
+import AppNavigation from '@/components/cbt/AppNavigation';
+import { ensureUserProfile } from '@/utils/activityHelpers';
+import { OfflineLibraryService } from '@/services/offlineLibraryService';
+import { OfflineStudyRewardService, formatStudyDuration } from '@/services/offlineStudyRewardService';
 
-// Define a type for test attempts
-type TestAttempt = {
+interface UserTestAttempt {
   id: string;
   score: number;
   total_questions: number;
@@ -22,516 +38,650 @@ type TestAttempt = {
   user_id: string | null;
   subject: string;
   title: string;
-};
+}
 
-// Define a type for top tests
-type TopTest = {
-  test_id: string;
-  count: number;
-  title?: string;  // Optional title from user_tests
-};
+interface SubjectStat {
+  subject: string;
+  attempts: number;
+  avgScore: number;
+  bestScore: number;
+  totalQuestions: number;
+}
 
-// Define colors for charts
-const COLORS = ['#8884d8', '#82ca9d', '#ffc658', '#ff7300', '#0088fe'];
+interface UserTopTestStat {
+  key: string;
+  title: string;
+  subject: string;
+  attempts: number;
+  avgScore: number;
+  bestScore: number;
+}
+
+const COLORS = ['#10b981', '#3b82f6', '#f59e0b', '#8b5cf6', '#ef4444', '#06b6d4'];
 
 const AnalyticsPage = () => {
   const { user } = useAuth();
-  const [topTests, setTopTests] = useState<TopTest[]>([]);
-  const [userTestAttempts, setUserTestAttempts] = useState<TestAttempt[]>([]);
-  const [subjectDistribution, setSubjectDistribution] = useState<{ name: string, value: number }[]>([]);
+  const navigate = useNavigate();
+
+  const [userAttempts, setUserAttempts] = useState<UserTestAttempt[]>([]);
+  const [userPoints, setUserPoints] = useState(0);
+  const [studySeconds, setStudySeconds] = useState(0);
+  const [collatedMb, setCollatedMb] = useState(0);
   const [activeTab, setActiveTab] = useState('overview');
   const [isLoading, setIsLoading] = useState(true);
 
-  const fetchTopTests = useCallback(async () => {
+  const fetchPersonalAnalytics = useCallback(async () => {
+    if (!user?.id) {
+      setUserAttempts([]);
+      setUserPoints(0);
+      setStudySeconds(0);
+      setCollatedMb(0);
+      setIsLoading(false);
+      return;
+    }
+
     try {
-      // Fetch top tests using the RPC function
-      const { data: topTestsData, error: topTestsError } = await supabase
-        .rpc('get_top_tests', { limit_count: 5 });
-      
-      if (topTestsError) {
-        console.error('Error fetching top tests:', topTestsError);
-        return;
+      const [attemptsRes, profile, offlinePending, dataBalance] = await Promise.all([
+        supabase
+          .from('test_attempts')
+          .select(`
+            id,
+            score,
+            total_questions,
+            time_taken,
+            completed_at,
+            test_id,
+            user_id,
+            subject,
+            user_tests(title, subject)
+          `)
+          .eq('user_id', user.id)
+          .order('completed_at', { ascending: false }),
+        ensureUserProfile(user.id, user.email),
+        OfflineLibraryService.getOfflineAttempts(),
+        OfflineStudyRewardService.getOfflineDataBalance(user.id, 0, 'reading'),
+      ]);
+
+      if (attemptsRes.error) {
+        console.error('Error fetching user test attempts:', attemptsRes.error);
       }
-      
-      // Now fetch titles for these tests (filtering out null test_id rows)
-      if (topTestsData) {
-        const validTopTests = topTestsData.filter(test => Boolean(test.test_id));
-        const testIds = validTopTests.map(test => test.test_id);
-        let testTitles: Array<{ id: string; title: string }> = [];
 
-        if (testIds.length > 0) {
-          const { data, error: testTitlesError } = await supabase
-            .from('user_tests')
-            .select('id, title')
-            .in('id', testIds);
-
-          if (testTitlesError) {
-            console.error('Error fetching test titles:', testTitlesError);
-          } else if (data) {
-            testTitles = data;
-          }
-        }
-        
-        // Combine the data
-        const enrichedTopTests = validTopTests.map(test => {
-          const matchingTest = testTitles.find(t => t.id === test.test_id);
+      const dbAttempts: UserTestAttempt[] = (attemptsRes.data || [])
+        .filter((attempt) => (attempt.total_questions || 0) > 0)
+        .map((attempt) => {
+          const subjectLabel = attempt.subject || attempt.user_tests?.subject || 'General';
+          const titleLabel =
+            attempt.user_tests?.title ||
+            (attempt.subject ? `${attempt.subject} Assessment` : 'Practice Assessment');
           return {
-            test_id: test.test_id,
-            count: test.count,
-            title: matchingTest?.title || 'Unnamed Test'
+            id: attempt.id,
+            score: attempt.score,
+            total_questions: attempt.total_questions,
+            time_taken: attempt.time_taken || 0,
+            completed_at: attempt.completed_at || new Date().toISOString(),
+            test_id: attempt.test_id || '',
+            user_id: attempt.user_id,
+            subject: subjectLabel,
+            title: titleLabel,
           };
         });
-        
-        setTopTests(enrichedTopTests);
-      }
-    } catch (error) {
-      console.error('Error in top tests workflow:', error);
-    }
-  }, []);
 
-  const fetchUserTestAttempts = useCallback(async () => {
-    try {
-      if (!user) {
-        setUserTestAttempts([]);
-        return;
-      }
-
-      const { data, error } = await supabase
-        .from('test_attempts')
-        .select(`
-          id, 
-          score, 
-          total_questions, 
-          time_taken, 
-          completed_at, 
-          test_id,
-          user_id,
-          subject,
-          user_tests(title, subject)
-        `)
-        .eq('user_id', user.id)
-        .order('completed_at', { ascending: false })
-        .limit(50);
-      
-      if (error) {
-        console.error('Error fetching test attempts:', error);
-        return;
-      }
-      
-      if (data) {
-        // Transform data to match TestAttempt type
-        const transformedData: TestAttempt[] = data
-          .filter(attempt => (attempt.total_questions || 0) > 0)
-          .map(attempt => {
-            const subjectLabel = attempt.subject || attempt.user_tests?.subject || 'General';
-            const titleLabel =
-              attempt.user_tests?.title ||
-              (attempt.subject ? `${attempt.subject} Practice` : 'Practice Test');
-            return {
-              id: attempt.id,
-              score: attempt.score,
-              total_questions: attempt.total_questions,
-              time_taken: attempt.time_taken || 0,
-              completed_at: attempt.completed_at || new Date().toISOString(),
-              test_id: attempt.test_id || '',
-              user_id: attempt.user_id,
-              subject: subjectLabel,
-              title: titleLabel
-            };
-          });
-        
-        setUserTestAttempts(transformedData);
-      }
-    } catch (error) {
-      console.error('Error in test attempts workflow:', error);
-    }
-  }, [user]);
-  
-  const fetchSubjectDistribution = useCallback(async () => {
-    try {
-      if (!user) {
-        setSubjectDistribution([]);
-        return;
-      }
-
-      const { data, error } = await supabase
-        .from('test_attempts')
-        .select(`
-          subject,
-          user_tests(subject)
-        `)
-        .eq('user_id', user.id);
-      
-      if (error) {
-        console.error('Error fetching subject distribution:', error);
-        return;
-      }
-      
-      if (data) {
-        // Count subjects
-        const subjectCounts: Record<string, number> = {};
-        data.forEach(attempt => {
-          const subject = attempt.subject || attempt.user_tests?.subject || 'General';
-          subjectCounts[subject] = (subjectCounts[subject] || 0) + 1;
-        });
-        
-        // Convert to array format for chart
-        const subjectData = Object.entries(subjectCounts).map(([name, value]) => ({
-          name,
-          value
+      // Include any local unsynced offline attempts so user analytics always reflect offline work too
+      const pendingOffline: UserTestAttempt[] = offlinePending
+        .filter((a) => a.syncStatus === 'pending' && a.totalQuestions > 0)
+        .map((a) => ({
+          id: a.id,
+          score: a.score,
+          total_questions: a.totalQuestions,
+          time_taken: a.timeTakenSeconds,
+          completed_at: a.completedAt,
+          test_id: a.testId,
+          user_id: user.id,
+          subject: `${a.courseCode} - ${a.courseName}`,
+          title: `${a.courseCode} Offline Test (Pending Sync)`,
         }));
-        
-        setSubjectDistribution(subjectData);
-      }
-    } catch (error) {
-      console.error('Error in subject distribution workflow:', error);
-    }
-  }, [user]);
 
-  // Setup realtime subscription
+      const combined = [...pendingOffline, ...dbAttempts].sort(
+        (a, b) => new Date(b.completed_at).getTime() - new Date(a.completed_at).getTime()
+      );
+
+      setUserAttempts(combined);
+      setUserPoints(profile?.points || 0);
+      setStudySeconds(dataBalance.totalSeconds);
+      setCollatedMb(dataBalance.earnedMb);
+    } catch (error) {
+      console.error('Error loading personal analytics:', error);
+    } finally {
+      setIsLoading(false);
+    }
+  }, [user?.id, user?.email]);
+
   useEffect(() => {
     setIsLoading(true);
-    
-    const fetchData = async () => {
-      await Promise.all([
-        fetchTopTests(),
-        fetchUserTestAttempts(),
-        fetchSubjectDistribution()
-      ]);
-      setIsLoading(false);
-    };
-    
-    fetchData();
-    
-    // Set up realtime subscription to test_attempts table
+    void fetchPersonalAnalytics();
+
+    if (!user?.id) return;
+
     const channel = supabase
-      .channel('analytics-changes')
+      .channel(`user-analytics-${user.id}`)
       .on(
         'postgres_changes',
-        { event: '*', schema: 'public', table: 'test_attempts' },
+        {
+          event: '*',
+          schema: 'public',
+          table: 'test_attempts',
+          filter: `user_id=eq.${user.id}`,
+        },
         () => {
-          // Refresh data when changes happen
-          fetchUserTestAttempts();
-          fetchTopTests();
-          fetchSubjectDistribution();
+          void fetchPersonalAnalytics();
         }
       )
       .subscribe();
-      
+
     return () => {
       supabase.removeChannel(channel);
     };
-  }, [fetchTopTests, fetchUserTestAttempts, fetchSubjectDistribution]);
+  }, [user?.id, fetchPersonalAnalytics]);
 
-  // Calculate average score
-  const averageScore = userTestAttempts.length > 0 
-    ? Math.round(userTestAttempts.reduce((sum, attempt) => sum + (attempt.score / attempt.total_questions * 100), 0) / userTestAttempts.length) 
-    : 0;
+  const averageScore = useMemo(() => {
+    if (userAttempts.length === 0) return 0;
+    const totalPct = userAttempts.reduce(
+      (sum, a) => sum + (a.score / a.total_questions) * 100,
+      0
+    );
+    return Math.round(totalPct / userAttempts.length);
+  }, [userAttempts]);
 
-  // Format time for display (convert seconds to minutes:seconds)
+  const highestScore = useMemo(() => {
+    if (userAttempts.length === 0) return 0;
+    return Math.max(...userAttempts.map((a) => Math.round((a.score / a.total_questions) * 100)));
+  }, [userAttempts]);
+
+  const avgTimeSeconds = useMemo(() => {
+    if (userAttempts.length === 0) return 0;
+    return Math.round(userAttempts.reduce((sum, a) => sum + a.time_taken, 0) / userAttempts.length);
+  }, [userAttempts]);
+
+  const subjectBreakdown = useMemo<SubjectStat[]>(() => {
+    const map = new Map<string, { attempts: number; pctSum: number; best: number; totalQuestions: number }>();
+
+    for (const attempt of userAttempts) {
+      const pct = Math.round((attempt.score / attempt.total_questions) * 100);
+      const curr = map.get(attempt.subject) || {
+        attempts: 0,
+        pctSum: 0,
+        best: 0,
+        totalQuestions: 0,
+      };
+      curr.attempts += 1;
+      curr.pctSum += pct;
+      curr.best = Math.max(curr.best, pct);
+      curr.totalQuestions += attempt.total_questions;
+      map.set(attempt.subject, curr);
+    }
+
+    return Array.from(map.entries())
+      .map(([subject, stat]) => ({
+        subject,
+        attempts: stat.attempts,
+        avgScore: Math.round(stat.pctSum / stat.attempts),
+        bestScore: stat.best,
+        totalQuestions: stat.totalQuestions,
+      }))
+      .sort((a, b) => b.attempts - a.attempts || b.avgScore - a.avgScore);
+  }, [userAttempts]);
+
+  const subjectDistribution = useMemo(
+    () =>
+      subjectBreakdown.slice(0, 6).map((s) => ({
+        name: s.subject.length > 22 ? `${s.subject.slice(0, 20)}...` : s.subject,
+        value: s.attempts,
+      })),
+    [subjectBreakdown]
+  );
+
+  const userMostTakenTests = useMemo<UserTopTestStat[]>(() => {
+    const map = new Map<string, { title: string; subject: string; attempts: number; pctSum: number; best: number }>();
+
+    for (const attempt of userAttempts) {
+      const key = attempt.test_id || attempt.title;
+      const pct = Math.round((attempt.score / attempt.total_questions) * 100);
+      const curr = map.get(key) || {
+        title: attempt.title,
+        subject: attempt.subject,
+        attempts: 0,
+        pctSum: 0,
+        best: 0,
+      };
+      curr.attempts += 1;
+      curr.pctSum += pct;
+      curr.best = Math.max(curr.best, pct);
+      map.set(key, curr);
+    }
+
+    return Array.from(map.entries())
+      .map(([key, stat]) => ({
+        key,
+        title: stat.title,
+        subject: stat.subject,
+        attempts: stat.attempts,
+        avgScore: Math.round(stat.pctSum / stat.attempts),
+        bestScore: stat.best,
+      }))
+      .sort((a, b) => b.attempts - a.attempts || b.bestScore - a.bestScore)
+      .slice(0, 10);
+  }, [userAttempts]);
+
+  const trendData = useMemo(
+    () =>
+      [...userAttempts]
+        .slice(0, 10)
+        .reverse()
+        .map((attempt) => ({
+          name: attempt.title.length > 16 ? `${attempt.title.substring(0, 14)}...` : attempt.title,
+          score: Math.round((attempt.score / attempt.total_questions) * 100),
+        })),
+    [userAttempts]
+  );
+
   const formatTime = (seconds: number) => {
     const mins = Math.floor(seconds / 60);
     const secs = seconds % 60;
     return `${mins}:${secs.toString().padStart(2, '0')}`;
   };
 
-  // Prepare trend data (last 5 attempts)
-  const trendData = [...userTestAttempts]
-    .slice(0, 5)
-    .reverse()
-    .map(attempt => ({
-      name: attempt.title.substring(0, 15) + (attempt.title.length > 15 ? '...' : ''),
-      score: Math.round((attempt.score / attempt.total_questions) * 100)
-    }));
-  
-  // Animation variants for framer-motion
   const containerVariants = {
     hidden: { opacity: 0 },
     visible: {
       opacity: 1,
-      transition: {
-        staggerChildren: 0.1
-      }
-    }
+      transition: { staggerChildren: 0.08 },
+    },
   };
-  
+
   const itemVariants = {
-    hidden: { opacity: 0, y: 20 },
-    visible: { opacity: 1, y: 0 }
+    hidden: { opacity: 0, y: 16 },
+    visible: { opacity: 1, y: 0 },
   };
+
+  if (!user) {
+    return (
+      <div className="pb-20 md:pb-6 md:pl-64">
+        <AppNavigation />
+        <Card className="max-w-lg mx-auto mt-10">
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2">
+              <BarChart3 className="h-5 w-5 text-veno-primary" />
+              Your Personal Analytics
+            </CardTitle>
+            <CardDescription>
+              Sign in to view your individual CBT scores, subject mastery, study hours, and collated data rewards.
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            <Button onClick={() => navigate('/auth')} className="bg-veno-primary text-white">
+              <LogIn className="h-4 w-4 mr-2" />
+              Sign In to View Analytics
+            </Button>
+          </CardContent>
+        </Card>
+      </div>
+    );
+  }
 
   return (
     <div className="pb-20 md:pb-6 md:pl-64">
       <AppNavigation />
-      
-      <div className="flex items-center mb-6">
-        <BarChart3 className="h-6 w-6 mr-2 text-veno-primary" />
-        <h1 className="text-2xl font-bold">Analytics Dashboard</h1>
+
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-6">
+        <div>
+          <div className="flex items-center">
+            <BarChart3 className="h-6 w-6 mr-2 text-veno-primary" />
+            <h1 className="text-2xl font-bold">My Performance Analytics</h1>
+          </div>
+          <p className="text-sm text-muted-foreground mt-1">
+            Personal test history, subject mastery, and study progress for {user.user_metadata?.full_name || user.email}
+          </p>
+        </div>
+        <div className="flex items-center gap-2">
+          <Badge variant="outline" className="bg-veno-primary/10 text-veno-primary border-veno-primary/20">
+            <Award className="h-3.5 w-3.5 mr-1" /> {userPoints} Points
+          </Badge>
+          <Badge variant="outline" className="border-emerald-500/30 text-emerald-600 dark:text-emerald-400">
+            {collatedMb} MB Collated ({formatStudyDuration(studySeconds)})
+          </Badge>
+        </div>
       </div>
 
-      <Tabs defaultValue={activeTab} value={activeTab} onValueChange={setActiveTab}>
-        <TabsList className="mb-6">
-          <TabsTrigger value="overview" className="data-[state=active]:bg-veno-primary/10 data-[state=active]:text-veno-primary">
-            Overview
-          </TabsTrigger>
-          <TabsTrigger value="tests" className="data-[state=active]:bg-veno-primary/10 data-[state=active]:text-veno-primary">
-            Test Analysis
-          </TabsTrigger>
-          <TabsTrigger value="trends" className="data-[state=active]:bg-veno-primary/10 data-[state=active]:text-veno-primary">
-            Performance Trends
-          </TabsTrigger>
-        </TabsList>
-        
-        <motion.div
-          variants={containerVariants}
-          initial="hidden"
-          animate="visible"
-        >
-          <TabsContent value="overview" className="space-y-6">
-            {/* Summary Cards */}
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
-              <motion.div variants={itemVariants}>
-                <Card className="bg-gradient-to-br from-blue-50 to-white dark:from-blue-950/30 dark:to-background border-veno-primary/20">
-                  <CardContent className="p-6 flex items-center">
-                    <div className="bg-veno-primary/10 p-3 rounded-full mr-4">
-                      <Trophy className="h-8 w-8 text-veno-primary" />
-                    </div>
-                    <div>
-                      <p className="text-sm text-muted-foreground">Average Score</p>
-                      <h3 className="text-2xl font-bold">{averageScore}%</h3>
-                    </div>
-                  </CardContent>
-                </Card>
-              </motion.div>
-              
-              <motion.div variants={itemVariants}>
-                <Card className="bg-gradient-to-br from-purple-50 to-white dark:from-purple-950/30 dark:to-background border-veno-primary/20">
-                  <CardContent className="p-6 flex items-center">
-                    <div className="bg-veno-primary/10 p-3 rounded-full mr-4">
-                      <BookOpen className="h-8 w-8 text-veno-primary" />
-                    </div>
-                    <div>
-                      <p className="text-sm text-muted-foreground">Tests Taken</p>
-                      <h3 className="text-2xl font-bold">{userTestAttempts.length}</h3>
-                    </div>
-                  </CardContent>
-                </Card>
-              </motion.div>
-              
-              <motion.div variants={itemVariants}>
-                <Card className="bg-gradient-to-br from-green-50 to-white dark:from-green-950/30 dark:to-background border-veno-primary/20">
-                  <CardContent className="p-6 flex items-center">
-                    <div className="bg-veno-primary/10 p-3 rounded-full mr-4">
-                      <ArrowUp className="h-8 w-8 text-veno-primary" />
-                    </div>
-                    <div>
-                      <p className="text-sm text-muted-foreground">Highest Score</p>
-                      <h3 className="text-2xl font-bold">
-                        {userTestAttempts.length > 0 
-                          ? Math.max(...userTestAttempts.map(a => Math.round((a.score / a.total_questions) * 100))) 
-                          : 0}%
-                      </h3>
-                    </div>
-                  </CardContent>
-                </Card>
-              </motion.div>
-              
-              <motion.div variants={itemVariants}>
-                <Card className="bg-gradient-to-br from-orange-50 to-white dark:from-orange-950/30 dark:to-background border-veno-primary/20">
-                  <CardContent className="p-6 flex items-center">
-                    <div className="bg-veno-primary/10 p-3 rounded-full mr-4">
-                      <Clock className="h-8 w-8 text-veno-primary" />
-                    </div>
-                    <div>
-                      <p className="text-sm text-muted-foreground">Avg. Time</p>
-                      <h3 className="text-2xl font-bold">
-                        {userTestAttempts.length > 0 
-                          ? formatTime(Math.round(userTestAttempts.reduce((sum, a) => sum + a.time_taken, 0) / userTestAttempts.length))
-                          : '0:00'}
-                      </h3>
-                    </div>
-                  </CardContent>
-                </Card>
-              </motion.div>
-            </div>
-            
-            {/* Charts Section */}
-            <div className="grid md:grid-cols-2 gap-6">
-              <motion.div variants={itemVariants}>
-                <Card>
-                  <CardHeader>
-                    <CardTitle className="flex items-center gap-2">
-                      <PieChartIcon className="h-5 w-5 text-veno-primary" />
-                      Subject Distribution
-                    </CardTitle>
-                    <CardDescription>Tests completed by subject area</CardDescription>
-                  </CardHeader>
-                  <CardContent className="h-[300px]">
-                    {subjectDistribution.length > 0 ? (
-                      <ResponsiveContainer width="100%" height="100%">
-                        <PieChart>
-                          <Pie
-                            data={subjectDistribution}
-                            dataKey="value"
-                            nameKey="name"
-                            cx="50%"
-                            cy="50%"
-                            outerRadius={100}
-                            labelLine={false}
-                            label={({ name, percent }) => `${name}: ${(percent * 100).toFixed(0)}%`}
-                          >
-                            {subjectDistribution.map((entry, index) => (
-                              <Cell key={`cell-${index}`} fill={COLORS[index % COLORS.length]} />
-                            ))}
-                          </Pie>
-                          <Tooltip formatter={(value) => [`${value} tests`, 'Count']} />
-                        </PieChart>
-                      </ResponsiveContainer>
-                    ) : (
-                      <div className="flex h-full items-center justify-center">
-                        <p className="text-muted-foreground">No data available</p>
+      {isLoading ? (
+        <div className="flex items-center justify-center py-16">
+          <div className="h-8 w-8 animate-spin rounded-full border-4 border-veno-primary border-t-transparent" />
+        </div>
+      ) : (
+        <Tabs defaultValue={activeTab} value={activeTab} onValueChange={setActiveTab}>
+          <TabsList className="mb-6">
+            <TabsTrigger value="overview" className="data-[state=active]:bg-veno-primary/10 data-[state=active]:text-veno-primary">
+              My Overview
+            </TabsTrigger>
+            <TabsTrigger value="tests" className="data-[state=active]:bg-veno-primary/10 data-[state=active]:text-veno-primary">
+              Subject &amp; Course Analysis
+            </TabsTrigger>
+            <TabsTrigger value="trends" className="data-[state=active]:bg-veno-primary/10 data-[state=active]:text-veno-primary">
+              My Test History ({userAttempts.length})
+            </TabsTrigger>
+          </TabsList>
+
+          <motion.div variants={containerVariants} initial="hidden" animate="visible">
+            <TabsContent value="overview" className="space-y-6">
+              {/* Personal Summary Cards */}
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
+                <motion.div variants={itemVariants}>
+                  <Card className="bg-gradient-to-br from-blue-50 to-white dark:from-blue-950/30 dark:to-background border-veno-primary/20">
+                    <CardContent className="p-6 flex items-center">
+                      <div className="bg-veno-primary/10 p-3 rounded-full mr-4">
+                        <Trophy className="h-8 w-8 text-veno-primary" />
                       </div>
-                    )}
-                  </CardContent>
-                </Card>
-              </motion.div>
-              
+                      <div>
+                        <p className="text-sm text-muted-foreground">Your Avg. Score</p>
+                        <h3 className="text-2xl font-bold">{averageScore}%</h3>
+                      </div>
+                    </CardContent>
+                  </Card>
+                </motion.div>
+
+                <motion.div variants={itemVariants}>
+                  <Card className="bg-gradient-to-br from-purple-50 to-white dark:from-purple-950/30 dark:to-background border-veno-primary/20">
+                    <CardContent className="p-6 flex items-center">
+                      <div className="bg-veno-primary/10 p-3 rounded-full mr-4">
+                        <BookOpen className="h-8 w-8 text-veno-primary" />
+                      </div>
+                      <div>
+                        <p className="text-sm text-muted-foreground">Your Tests Taken</p>
+                        <h3 className="text-2xl font-bold">{userAttempts.length}</h3>
+                      </div>
+                    </CardContent>
+                  </Card>
+                </motion.div>
+
+                <motion.div variants={itemVariants}>
+                  <Card className="bg-gradient-to-br from-green-50 to-white dark:from-green-950/30 dark:to-background border-veno-primary/20">
+                    <CardContent className="p-6 flex items-center">
+                      <div className="bg-veno-primary/10 p-3 rounded-full mr-4">
+                        <ArrowUp className="h-8 w-8 text-veno-primary" />
+                      </div>
+                      <div>
+                        <p className="text-sm text-muted-foreground">Your Best Score</p>
+                        <h3 className="text-2xl font-bold">{highestScore}%</h3>
+                      </div>
+                    </CardContent>
+                  </Card>
+                </motion.div>
+
+                <motion.div variants={itemVariants}>
+                  <Card className="bg-gradient-to-br from-orange-50 to-white dark:from-orange-950/30 dark:to-background border-veno-primary/20">
+                    <CardContent className="p-6 flex items-center">
+                      <div className="bg-veno-primary/10 p-3 rounded-full mr-4">
+                        <Clock className="h-8 w-8 text-veno-primary" />
+                      </div>
+                      <div>
+                        <p className="text-sm text-muted-foreground">Your Avg. Time</p>
+                        <h3 className="text-2xl font-bold">{formatTime(avgTimeSeconds)}</h3>
+                      </div>
+                    </CardContent>
+                  </Card>
+                </motion.div>
+              </div>
+
+              {/* Personal Charts */}
+              <div className="grid md:grid-cols-2 gap-6">
+                <motion.div variants={itemVariants}>
+                  <Card>
+                    <CardHeader>
+                      <CardTitle className="flex items-center gap-2">
+                        <PieChartIcon className="h-5 w-5 text-veno-primary" />
+                        Your Subject Distribution
+                      </CardTitle>
+                      <CardDescription>Subjects and courses you have practiced</CardDescription>
+                    </CardHeader>
+                    <CardContent className="h-[300px]">
+                      {subjectDistribution.length > 0 ? (
+                        <ResponsiveContainer width="100%" height="100%">
+                          <PieChart>
+                            <Pie
+                              data={subjectDistribution}
+                              dataKey="value"
+                              nameKey="name"
+                              cx="50%"
+                              cy="50%"
+                              outerRadius={100}
+                              labelLine={false}
+                              label={({ name, percent }) => `${name}: ${(percent * 100).toFixed(0)}%`}
+                            >
+                              {subjectDistribution.map((entry, index) => (
+                                <Cell key={`cell-${entry.name}-${index}`} fill={COLORS[index % COLORS.length]} />
+                              ))}
+                            </Pie>
+                            <Tooltip formatter={(value) => [`${value} tests`, 'Completed']} />
+                          </PieChart>
+                        </ResponsiveContainer>
+                      ) : (
+                        <div className="flex h-full items-center justify-center">
+                          <p className="text-muted-foreground">Complete a test to see your subject breakdown</p>
+                        </div>
+                      )}
+                    </CardContent>
+                  </Card>
+                </motion.div>
+
+                <motion.div variants={itemVariants}>
+                  <Card>
+                    <CardHeader>
+                      <CardTitle className="flex items-center gap-2">
+                        <BarChart3 className="h-5 w-5 text-veno-primary" />
+                        Your Recent Score Trend
+                      </CardTitle>
+                      <CardDescription>Your last {trendData.length || 0} completed tests</CardDescription>
+                    </CardHeader>
+                    <CardContent className="h-[300px]">
+                      {trendData.length > 0 ? (
+                        <ResponsiveContainer width="100%" height="100%">
+                          <LineChart data={trendData}>
+                            <XAxis dataKey="name" />
+                            <YAxis domain={[0, 100]} />
+                            <Tooltip />
+                            <Line
+                              type="monotone"
+                              dataKey="score"
+                              stroke="#10b981"
+                              strokeWidth={2}
+                              dot={{ r: 4 }}
+                              activeDot={{ r: 8 }}
+                            />
+                          </LineChart>
+                        </ResponsiveContainer>
+                      ) : (
+                        <div className="flex h-full items-center justify-center">
+                          <p className="text-muted-foreground">No recent test scores recorded yet</p>
+                        </div>
+                      )}
+                    </CardContent>
+                  </Card>
+                </motion.div>
+              </div>
+            </TabsContent>
+
+            <TabsContent value="tests" className="space-y-6">
+              {/* Subject Mastery Bar Chart + Breakdown */}
               <motion.div variants={itemVariants}>
                 <Card>
                   <CardHeader>
                     <CardTitle className="flex items-center gap-2">
                       <BarChart3 className="h-5 w-5 text-veno-primary" />
-                      Recent Performance
+                      Your Subject Performance
                     </CardTitle>
-                    <CardDescription>Your last 5 test scores</CardDescription>
+                    <CardDescription>Average accuracy across subjects and courses you have taken</CardDescription>
                   </CardHeader>
-                  <CardContent className="h-[300px]">
-                    {trendData.length > 0 ? (
-                      <ResponsiveContainer width="100%" height="100%">
-                        <LineChart data={trendData}>
-                          <XAxis dataKey="name" />
-                          <YAxis domain={[0, 100]} />
-                          <Tooltip />
-                          <Line 
-                            type="monotone" 
-                            dataKey="score" 
-                            stroke="#8884d8" 
-                            strokeWidth={2}
-                            dot={{ r: 4 }}
-                            activeDot={{ r: 8 }}
-                          />
-                        </LineChart>
-                      </ResponsiveContainer>
-                    ) : (
-                      <div className="flex h-full items-center justify-center">
-                        <p className="text-muted-foreground">No recent test data available</p>
+                  <CardContent>
+                    {subjectBreakdown.length > 0 ? (
+                      <div className="space-y-6">
+                        <div className="h-[240px]">
+                          <ResponsiveContainer width="100%" height="100%">
+                            <BarChart data={subjectBreakdown.slice(0, 8)}>
+                              <XAxis dataKey="subject" tick={{ fontSize: 12 }} />
+                              <YAxis domain={[0, 100]} />
+                              <Tooltip formatter={(value) => [`${value}%`, 'Avg Score']} />
+                              <Bar dataKey="avgScore" fill="#10b981" radius={[4, 4, 0, 0]} />
+                            </BarChart>
+                          </ResponsiveContainer>
+                        </div>
+
+                        <div className="overflow-x-auto">
+                          <Table>
+                            <TableHeader>
+                              <TableRow>
+                                <TableHead>Subject / Course</TableHead>
+                                <TableHead>Attempts</TableHead>
+                                <TableHead>Questions</TableHead>
+                                <TableHead>Avg. Score</TableHead>
+                                <TableHead>Best Score</TableHead>
+                              </TableRow>
+                            </TableHeader>
+                            <TableBody>
+                              {subjectBreakdown.map((item) => (
+                                <TableRow key={item.subject}>
+                                  <TableCell className="font-medium">{item.subject}</TableCell>
+                                  <TableCell>{item.attempts}</TableCell>
+                                  <TableCell>{item.totalQuestions}</TableCell>
+                                  <TableCell className="min-w-[140px]">
+                                    <div className="flex items-center gap-2">
+                                      <Progress value={item.avgScore} className="h-2 flex-1" />
+                                      <span className="text-xs font-semibold">{item.avgScore}%</span>
+                                    </div>
+                                  </TableCell>
+                                  <TableCell>
+                                    <Badge variant="outline">{item.bestScore}%</Badge>
+                                  </TableCell>
+                                </TableRow>
+                              ))}
+                            </TableBody>
+                          </Table>
+                        </div>
                       </div>
+                    ) : (
+                      <p className="text-center py-8 text-muted-foreground">
+                        No subject analytics yet. Complete a quiz or offline course test to see your breakdown.
+                      </p>
                     )}
                   </CardContent>
                 </Card>
               </motion.div>
-            </div>
-          </TabsContent>
-          
-          <TabsContent value="tests">
-            <motion.div variants={itemVariants}>
-              <Card>
-                <CardHeader>
-                  <CardTitle className="flex items-center gap-2">
-                    <Trophy className="h-5 w-5 text-yellow-500" />
-                    Top 5 Most Taken Tests
-                  </CardTitle>
-                </CardHeader>
-                <CardContent>
-                  {topTests.length > 0 ? (
-                    <Table>
-                      <TableHeader>
-                        <TableRow>
-                          <TableHead>Rank</TableHead>
-                          <TableHead>Test Title</TableHead>
-                          <TableHead>Times Taken</TableHead>
-                        </TableRow>
-                      </TableHeader>
-                      <TableBody>
-                        {topTests.map((test, index) => (
-                          <TableRow key={test.test_id}>
-                            <TableCell>
-                              <Badge variant="outline" className="bg-gradient-to-r from-yellow-100 to-yellow-50 text-yellow-800 border-yellow-200">
-                                #{index + 1}
-                              </Badge>
-                            </TableCell>
-                            <TableCell className="font-medium">{test.title}</TableCell>
-                            <TableCell>{test.count}</TableCell>
-                          </TableRow>
-                        ))}
-                      </TableBody>
-                    </Table>
-                  ) : (
-                    <p className="text-center py-8 text-muted-foreground">No data available for top tests</p>
-                  )}
-                </CardContent>
-              </Card>
-            </motion.div>
-          </TabsContent>
-          
-          <TabsContent value="trends">
-            <motion.div variants={itemVariants}>
-              <Card>
-                <CardHeader>
-                  <CardTitle className="flex items-center gap-2">
-                    <BarChart3 className="h-5 w-5 text-blue-500" />
-                    Your Test History
-                  </CardTitle>
-                </CardHeader>
-                <CardContent>
-                  {userTestAttempts.length > 0 ? (
-                    <div className="overflow-x-auto">
+
+              <motion.div variants={itemVariants}>
+                <Card>
+                  <CardHeader>
+                    <CardTitle className="flex items-center gap-2">
+                      <Trophy className="h-5 w-5 text-yellow-500" />
+                      Your Most Practiced Tests &amp; Courses
+                    </CardTitle>
+                    <CardDescription>Ranked by how many times you completed them</CardDescription>
+                  </CardHeader>
+                  <CardContent>
+                    {userMostTakenTests.length > 0 ? (
                       <Table>
                         <TableHeader>
                           <TableRow>
-                            <TableHead>Test</TableHead>
+                            <TableHead>Rank</TableHead>
+                            <TableHead>Test / Course</TableHead>
                             <TableHead>Subject</TableHead>
-                            <TableHead>Score</TableHead>
-                            <TableHead>Time Taken</TableHead>
-                            <TableHead>Date</TableHead>
+                            <TableHead>Your Attempts</TableHead>
+                            <TableHead>Avg. Score</TableHead>
+                            <TableHead>Best</TableHead>
                           </TableRow>
                         </TableHeader>
                         <TableBody>
-                          {userTestAttempts.map((attempt) => {
-                            const scorePercent = Math.round((attempt.score / attempt.total_questions) * 100);
-                            return (
-                              <TableRow key={attempt.id}>
-                                <TableCell className="font-medium">{attempt.title}</TableCell>
-                                <TableCell>{attempt.subject}</TableCell>
-                                <TableCell>
-                                  <Badge 
-                                    variant="outline" 
-                                    className={`${
-                                      scorePercent >= 70 ? 'bg-green-100 text-green-800 border-green-200' :
-                                      scorePercent >= 50 ? 'bg-yellow-100 text-yellow-800 border-yellow-200' :
-                                      'bg-red-100 text-red-800 border-red-200'
-                                    }`}
-                                  >
-                                    {scorePercent}%
-                                  </Badge>
-                                </TableCell>
-                                <TableCell>{formatTime(attempt.time_taken)}</TableCell>
-                                <TableCell>{new Date(attempt.completed_at).toLocaleDateString()}</TableCell>
-                              </TableRow>
-                            );
-                          })}
+                          {userMostTakenTests.map((test, index) => (
+                            <TableRow key={test.key}>
+                              <TableCell>
+                                <Badge variant="outline">#{index + 1}</Badge>
+                              </TableCell>
+                              <TableCell className="font-medium">{test.title}</TableCell>
+                              <TableCell>{test.subject}</TableCell>
+                              <TableCell>{test.attempts}</TableCell>
+                              <TableCell>{test.avgScore}%</TableCell>
+                              <TableCell>{test.bestScore}%</TableCell>
+                            </TableRow>
+                          ))}
                         </TableBody>
                       </Table>
-                    </div>
-                  ) : (
-                    <p className="text-center py-8 text-muted-foreground">No test attempts recorded</p>
-                  )}
-                </CardContent>
-              </Card>
-            </motion.div>
-          </TabsContent>
-        </motion.div>
-      </Tabs>
+                    ) : (
+                      <p className="text-center py-8 text-muted-foreground">No tests recorded for your account yet</p>
+                    )}
+                  </CardContent>
+                </Card>
+              </motion.div>
+            </TabsContent>
+
+            <TabsContent value="trends">
+              <motion.div variants={itemVariants}>
+                <Card>
+                  <CardHeader>
+                    <CardTitle className="flex items-center gap-2">
+                      <BarChart3 className="h-5 w-5 text-blue-500" />
+                      Your Test History
+                    </CardTitle>
+                    <CardDescription>All recorded online and offline assessments on your account</CardDescription>
+                  </CardHeader>
+                  <CardContent>
+                    {userAttempts.length > 0 ? (
+                      <div className="overflow-x-auto">
+                        <Table>
+                          <TableHeader>
+                            <TableRow>
+                              <TableHead>Test</TableHead>
+                              <TableHead>Subject</TableHead>
+                              <TableHead>Score</TableHead>
+                              <TableHead>Time Taken</TableHead>
+                              <TableHead>Date</TableHead>
+                            </TableRow>
+                          </TableHeader>
+                          <TableBody>
+                            {userAttempts.map((attempt) => {
+                              const scorePercent = Math.round((attempt.score / attempt.total_questions) * 100);
+                              return (
+                                <TableRow key={attempt.id}>
+                                  <TableCell className="font-medium">{attempt.title}</TableCell>
+                                  <TableCell>{attempt.subject}</TableCell>
+                                  <TableCell>
+                                    <Badge
+                                      variant="outline"
+                                      className={`${
+                                        scorePercent >= 70
+                                          ? 'bg-green-100 text-green-800 border-green-200'
+                                          : scorePercent >= 50
+                                          ? 'bg-yellow-100 text-yellow-800 border-yellow-200'
+                                          : 'bg-red-100 text-red-800 border-red-200'
+                                      }`}
+                                    >
+                                      {attempt.score}/{attempt.total_questions} ({scorePercent}%)
+                                    </Badge>
+                                  </TableCell>
+                                  <TableCell>{formatTime(attempt.time_taken)}</TableCell>
+                                  <TableCell>{new Date(attempt.completed_at).toLocaleDateString()}</TableCell>
+                                </TableRow>
+                              );
+                            })}
+                          </TableBody>
+                        </Table>
+                      </div>
+                    ) : (
+                      <p className="text-center py-8 text-muted-foreground">No test attempts recorded yet</p>
+                    )}
+                  </CardContent>
+                </Card>
+              </motion.div>
+            </TabsContent>
+          </motion.div>
+        </Tabs>
+      )}
     </div>
   );
 };

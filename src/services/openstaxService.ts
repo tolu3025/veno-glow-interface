@@ -4,6 +4,7 @@ import {
   OpenStaxCourseSeed,
   UniversityLevel,
 } from '@/data/openstaxCourses';
+import { NIGERIAN_UNIVERSITY_COURSES } from '@/data/nigerianCourses';
 
 interface LiveOpenStaxBook {
   id: number;
@@ -79,7 +80,7 @@ function inferLevelAndCode(book: LiveOpenStaxBook, indexOffset: number): {
     Business: 'BUS',
     'Social Sciences': 'SSC',
     Humanities: 'HUM',
-    'College Success': 'GST',
+    'General Studies (GST)': 'GST',
   };
 
   const prefix = deptCodeMap[primarySubject] || 'GEN';
@@ -102,16 +103,17 @@ export class OpenStaxService {
     courses: OpenStaxCourseSeed[];
     source: 'curated' | 'live';
   }> {
-    const curatedById = new Map(OPENSTAX_100L_PLUS_COURSES.map((c) => [c.openstaxId, c]));
+    const baseCourses = [...NIGERIAN_UNIVERSITY_COURSES, ...OPENSTAX_100L_PLUS_COURSES];
+    const curatedById = new Map(baseCourses.map((c) => [c.openstaxId, c]));
 
     if (!refreshLive) {
-      return { courses: OPENSTAX_100L_PLUS_COURSES, source: 'curated' };
+      return { courses: baseCourses, source: 'curated' };
     }
 
     try {
       const { data, error } = await supabase.functions.invoke('openstax-catalog');
       if (error || !data?.success || !Array.isArray(data.books)) {
-        return { courses: OPENSTAX_100L_PLUS_COURSES, source: 'curated' };
+        return { courses: baseCourses, source: 'curated' };
       }
 
       const merged = new Map<number, OpenStaxCourseSeed>(curatedById);
@@ -155,11 +157,11 @@ export class OpenStaxService {
           level: inferred.level,
           subject: inferred.subject,
           department: inferred.department,
-          institution: 'OpenStax University OER',
+          institution: 'Nigerian Universities OER (NUC)',
           file_url: liveBook.pdf_url,
           webview_url: webUrl,
           cover_url: liveBook.cover_url || null,
-          description: `${liveBook.title} open textbook from OpenStax (${inferred.subject}).`,
+          description: `${liveBook.title} textbook adapted for Nigerian university curriculum (${inferred.subject}).`,
           file_content: fileContent,
         });
       }
@@ -171,7 +173,7 @@ export class OpenStaxService {
       return { courses: sorted, source: 'live' };
     } catch (err) {
       console.warn('Live OpenStax refresh failed, falling back to curated catalog:', err);
-      return { courses: OPENSTAX_100L_PLUS_COURSES, source: 'curated' };
+      return { courses: baseCourses, source: 'curated' };
     }
   }
 

@@ -11,6 +11,7 @@ import { VenoLogo } from "@/components/ui/logo";
 import { supabase } from '@/integrations/supabase/client';
 import { ensureUserProfile, normalizeActivities, UserActivityItem } from '@/utils/activityHelpers';
 import CertificatesSection from '@/components/certificate/CertificatesSection';
+import { OfflineDataRewardCard } from '@/components/cbt/OfflineDataRewardCard';
 const DashboardPage = () => {
   const {
     user
@@ -261,6 +262,14 @@ const DashboardPage = () => {
                         <Progress className="mt-2 h-1" value={userData.cbtStats.avgScore} />
                       </CardContent>
                     </Card>
+                  </div>
+
+                  <div className="mb-6">
+                    <OfflineDataRewardCard
+                      page="offline-courses"
+                      activityType="reading"
+                      trackSession={false}
+                    />
                   </div>
 
                   <h2 className="text-xl font-medium mb-4">Quick Access</h2>

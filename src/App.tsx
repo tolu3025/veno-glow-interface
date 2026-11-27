@@ -31,6 +31,7 @@ import ManageTest from "./pages/cbt/ManageTest";
 import Analytics from "./pages/cbt/Analytics";
 import Library from "./pages/cbt/Library";
 import OfflineCourses from "./pages/cbt/OfflineCourses";
+import DataRewards from "./pages/cbt/DataRewards";
 import Leaderboard from "./pages/cbt/Leaderboard";
 import JambMode from "./pages/cbt/JambMode";
 import JambChallengeLeaderboard from "./pages/cbt/JambChallengeLeaderboard";
@@ -236,6 +237,7 @@ const AppRoutes = () => {
           <Route path="/" element={<PWARootRedirect />} />
           <Route path="/cbt/library" element={<Library />} />
           <Route path="/cbt/offline-courses" element={<OfflineCourses />} />
+          <Route path="/cbt/data-rewards" element={<DataRewards />} />
           <Route path="/pricing" element={<Pricing />} />
           <Route path="/marketplace" element={<MarketplacePage />} />
           <Route path="/orders" element={

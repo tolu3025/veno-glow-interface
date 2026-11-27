@@ -1,4 +1,5 @@
 import { supabase, isOnline } from '@/integrations/supabase/client';
+import { generateCourseTextbookPdfBlob } from '@/utils/coursePdfGenerator';
 
 export type LibraryItemSource = 'course_material' | 'past_question' | 'local_upload';
 export type SyncItemStatus = 'synced' | 'outdated' | 'error';
@@ -527,7 +528,11 @@ export class OfflineLibraryService {
     let fileName: string | undefined;
     let downloadErrorMessage: string | undefined;
 
-    if (enrichedItem.file_url && enrichedItem.file_url !== '#') {
+    if (enrichedItem.file_url && enrichedItem.file_url.startsWith('generated://') && enrichedItem.file_content) {
+      fileBlob = generateCourseTextbookPdfBlob(enrichedItem);
+      mimeType = 'application/pdf';
+      fileName = `${(enrichedItem.course_code || 'course').replace(/[^a-zA-Z0-9_-]+/g, '_')}.pdf`;
+    } else if (enrichedItem.file_url && enrichedItem.file_url !== '#') {
       try {
         const downloaded = await downloadFileWithProgress(enrichedItem.file_url, (pct) => {
           onProgress?.({
@@ -543,6 +548,18 @@ export class OfflineLibraryService {
       } catch (err) {
         downloadErrorMessage = err instanceof Error ? err.message : 'Binary download unavailable';
         console.warn(`Could not download binary for ${enrichedItem.title}:`, err);
+      }
+    }
+
+    // If external PDF wasn't cached (e.g. CORS) but study content exists, generate an offline textbook PDF Blob locally
+    if (!fileBlob && enrichedItem.file_content && enrichedItem.file_content.trim().length > 0) {
+      try {
+        fileBlob = generateCourseTextbookPdfBlob(enrichedItem);
+        mimeType = 'application/pdf';
+        fileName = `${(enrichedItem.course_code || 'course').replace(/[^a-zA-Z0-9_-]+/g, '_')}.pdf`;
+        downloadErrorMessage = undefined;
+      } catch {
+        // Text study notes still sync even if PDF generation fails
       }
     }
 

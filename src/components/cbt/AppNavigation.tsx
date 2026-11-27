@@ -1,7 +1,7 @@
 
 import React, { useState, useEffect } from "react";
 import { useNavigate, useLocation } from "react-router-dom";
-import { Home, PlusCircle, BarChart, WifiOff, BookOpen, Library, Flame, Coins, Mic, Crown, FileText } from "lucide-react";
+import { Home, PlusCircle, BarChart, WifiOff, Wifi, BookOpen, Library, Flame, Coins, Mic, Crown, FileText } from "lucide-react";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { useAuth } from "@/providers/AuthProvider";
 import { Button } from "@/components/ui/button";
@@ -40,7 +40,14 @@ const AppNavigation = () => {
     };
   }, []);
 
-  const navItems = [
+  const navItems: Array<{
+    name: string;
+    path: string;
+    icon: React.ReactNode;
+    authRequired: boolean;
+    highlight?: boolean;
+    isPremium?: boolean;
+  }> = [
     {
       name: "Dashboard",
       path: "/cbt",
@@ -71,6 +78,13 @@ const AppNavigation = () => {
       path: "/cbt/library",
       icon: <Library size={18} />,
       authRequired: false,
+    },
+    {
+      name: "Data Rewards",
+      path: "/cbt/data-rewards",
+      icon: <Wifi size={18} />,
+      authRequired: false,
+      highlight: true,
     },
     {
       name: "Streak Challenge",
@@ -141,11 +155,11 @@ const AppNavigation = () => {
           {navItems.map((item) => (
             <Button
               key={item.name}
-              variant={(item as any).highlight ? "default" : "ghost"}
+              variant={item.highlight ? "default" : "ghost"}
               className={`justify-start mb-1 ${
                 location.pathname === item.path 
                   ? 'font-bold bg-primary/10 text-primary hover:bg-primary/20' 
-                  : (item as any).highlight 
+                  : item.highlight 
                     ? 'bg-veno-primary hover:bg-veno-primary/90 text-white' 
                     : ''
               }`}
@@ -154,7 +168,7 @@ const AppNavigation = () => {
             >
               {item.icon}
               <span className="ml-2 flex-1 text-left">{item.name}</span>
-              {(item as any).isPremium && (
+              {item.isPremium && (
                 <Crown className="w-3 h-3 text-amber-500" />
               )}
             </Button>

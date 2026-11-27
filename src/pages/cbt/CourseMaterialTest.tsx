@@ -16,6 +16,7 @@ import StudentDocumentUpload from '@/components/cbt/StudentDocumentUpload';
 import { useIsMobile } from '@/hooks/use-mobile';
 import { OfflineLibraryService } from '@/services/offlineLibraryService';
 import { OfflineCourseTestService } from '@/services/offlineCourseTestService';
+import { OfflineDataRewardCard } from '@/components/cbt/OfflineDataRewardCard';
 import { useAuth } from '@/providers/AuthProvider';
 import { useStreak } from '@/providers/StreakProvider';
 import { recordCompletedTestToSupabase } from '@/utils/activityHelpers';
@@ -425,6 +426,15 @@ const CourseMaterialTest = () => {
               </Button>
             </div>
           </div>
+
+          <OfflineDataRewardCard
+            page="course-material-test"
+            activityType={generatedQuestions ? 'testing' : 'reading'}
+            courseId={foundMaterial?.id}
+            courseCode={foundMaterial?.course_code}
+            isOnline={isOnline()}
+            trackSession={!isOnline() || Boolean(generatedQuestions)}
+          />
 
           {/* Loading state */}
           {isLoadingCourse && (

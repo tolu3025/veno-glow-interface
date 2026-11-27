@@ -21,6 +21,7 @@ import AiCreateTest from "@/pages/cbt/AiCreateTest";
 import PastQuestions from "@/pages/cbt/PastQuestions";
 import Library from "@/pages/cbt/Library";
 import OfflineCourses from "@/pages/cbt/OfflineCourses";
+import DataRewards from "@/pages/cbt/DataRewards";
 import StreakChallenge from "@/pages/cbt/StreakChallenge";
 import StreakChallengeLeaderboard from "@/pages/cbt/StreakChallengeLeaderboard";
 import JambChallengeLeaderboard from "@/pages/cbt/JambChallengeLeaderboard";
@@ -122,6 +123,10 @@ export const routes = [
   {
     path: "/cbt/offline-courses",
     element: <OfflineCourses />,
+  },
+  {
+    path: "/cbt/data-rewards",
+    element: <DataRewards />,
   },
   {
     path: "/cbt/streak-challenge",

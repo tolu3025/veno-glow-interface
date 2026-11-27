@@ -11,6 +11,12 @@ const EXCLUDED_TITLES = new Set([
   "Intermediate Algebra 2e",
   "Prealgebra 2e",
   "Preparing for College Success",
+  "College Success",
+  "College Success Concise",
+  "American Government 4e",
+  "U.S. History",
+  "Business Law I Essentials 2e",
+  "Introduction to Intellectual Property",
   "Physics",
   "Statistics",
 ]);

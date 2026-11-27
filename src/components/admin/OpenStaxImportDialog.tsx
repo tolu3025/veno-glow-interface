@@ -206,10 +206,10 @@ export const OpenStaxImportDialog: React.FC<OpenStaxImportDialogProps> = ({
             <div>
               <DialogTitle className="flex items-center gap-2 text-lg">
                 <GraduationCap className="h-5 w-5 text-veno-primary" />
-                OpenStax University Courses (100 Level Upward)
+                Nigerian University Courses & GST (100 Level+)
               </DialogTitle>
               <DialogDescription className="mt-1">
-                Import peer-reviewed college textbooks from openstax.org/subjects directly into course materials (100L – 400L).
+                Upload NUC Nigerian GST (Nigerian History, Use of English, Civic Studies) and 100L–400L courses directly into course materials.
               </DialogDescription>
             </div>
             <Button

@@ -20,7 +20,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
-import { Wifi, Clock, BookOpen, CheckCircle2, Smartphone, Loader2, History } from 'lucide-react';
+import { Wifi, Clock, BookOpen, CheckCircle2, Smartphone, Loader2, History, RefreshCw } from 'lucide-react';
 import { useAuth } from '@/providers/AuthProvider';
 import {
   formatStudyDuration,
@@ -40,7 +40,9 @@ interface OfflineDataRewardCardProps {
   activityType: StudyActivityType;
   courseId?: string | null;
   courseCode?: string | null;
-  isOnline: boolean;
+  isOnline?: boolean;
+  /** When false, displays collated balance & Claim button without ticking new study seconds. */
+  trackSession?: boolean;
 }
 
 export const OfflineDataRewardCard: React.FC<OfflineDataRewardCardProps> = ({
@@ -48,7 +50,8 @@ export const OfflineDataRewardCard: React.FC<OfflineDataRewardCardProps> = ({
   activityType,
   courseId,
   courseCode,
-  isOnline,
+  isOnline = typeof navigator !== 'undefined' ? navigator.onLine : true,
+  trackSession = true,
 }) => {
   const { user } = useAuth();
   const [balance, setBalance] = useState<OfflineDataBalance>(() => ({
@@ -69,13 +72,14 @@ export const OfflineDataRewardCard: React.FC<OfflineDataRewardCardProps> = ({
   const [phoneNumber, setPhoneNumber] = useState('');
   const [networkProvider, setNetworkProvider] = useState<NetworkProvider>('MTN');
   const [isClaiming, setIsClaiming] = useState(false);
+  const [isRefreshing, setIsRefreshing] = useState(false);
 
   const sessionIdRef = useRef<string>(`sess_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`);
   const startedAtRef = useRef<string>(new Date().toISOString());
   const chunkSecondsRef = useRef<number>(0);
 
   const flushChunk = useCallback(async () => {
-    if (!user?.id || chunkSecondsRef.current < 5) return;
+    if (!trackSession || !user?.id || chunkSecondsRef.current < 5) return;
     const duration = chunkSecondsRef.current;
     await OfflineStudyRewardService.recordStudyChunk({
       userId: user.id,
@@ -88,29 +92,41 @@ export const OfflineDataRewardCard: React.FC<OfflineDataRewardCardProps> = ({
       courseId,
       courseCode,
     });
-  }, [user?.id, page, activityType, courseId, courseCode]);
+  }, [trackSession, user?.id, page, activityType, courseId, courseCode]);
 
   const refreshBalance = useCallback(async () => {
-    const [nextBalance, history] = await Promise.all([
-      OfflineStudyRewardService.getOfflineDataBalance(user?.id, chunkSecondsRef.current, activityType),
-      user?.id ? OfflineStudyRewardService.getClaimHistory(user.id) : Promise.resolve([]),
-    ]);
-    setBalance(nextBalance);
-    setClaims(history);
-  }, [user?.id, activityType]);
+    setIsRefreshing(true);
+    try {
+      const [nextBalance, history] = await Promise.all([
+        OfflineStudyRewardService.getOfflineDataBalance(
+          user?.id,
+          trackSession ? chunkSecondsRef.current : 0,
+          activityType
+        ),
+        user?.id ? OfflineStudyRewardService.getClaimHistory(user.id) : Promise.resolve([]),
+      ]);
+      setBalance(nextBalance);
+      setClaims(history);
+    } finally {
+      setIsRefreshing(false);
+    }
+  }, [user?.id, trackSession, activityType]);
 
   // Reset session chunk when switching between reading/testing or course
   useEffect(() => {
+    if (!trackSession) return;
     void flushChunk();
     sessionIdRef.current = `sess_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
     startedAtRef.current = new Date().toISOString();
     chunkSecondsRef.current = 0;
     setActiveLiveSeconds(0);
-  }, [page, activityType, courseId, flushChunk]);
+  }, [trackSession, page, activityType, courseId, flushChunk]);
 
-  // Active 1s ticker while tab is visible + periodic flush every 30s
+  // Active 1s ticker while tab is visible + periodic flush every 15s (when tracking)
   useEffect(() => {
     void refreshBalance();
+
+    if (!trackSession) return;
 
     const interval = setInterval(() => {
       if (typeof document !== 'undefined' && document.visibilityState !== 'visible') {
@@ -144,7 +160,7 @@ export const OfflineDataRewardCard: React.FC<OfflineDataRewardCardProps> = ({
       clearInterval(interval);
       void flushChunk();
     };
-  }, [activityType, flushChunk, refreshBalance]);
+  }, [trackSession, activityType, flushChunk, refreshBalance]);
 
   const handleClaimSubmit = async () => {
     if (!user?.id) {
@@ -184,17 +200,28 @@ export const OfflineDataRewardCard: React.FC<OfflineDataRewardCardProps> = ({
             <div>
               <CardTitle className="text-base sm:text-lg flex items-center gap-2">
                 <Wifi className="h-5 w-5 text-emerald-500" />
-                Offline Study Data Reward ({NETWORK_DATA_RATE_MB_PER_HOUR} MB / Hour)
+                Offline Study Data Collated ({NETWORK_DATA_RATE_MB_PER_HOUR} MB / Hour)
               </CardTitle>
               <CardDescription className="mt-0.5">
-                Every hour spent reading materials or taking offline tests earns 500 MB network data claimable to your mobile number.
+                Check how much mobile data you have collated from offline reading &amp; CBT tests, and claim it to your number.
               </CardDescription>
             </div>
             <div className="flex items-center gap-2 flex-wrap">
-              <Badge variant="outline" className="border-emerald-500/40 text-emerald-600 dark:text-emerald-400">
-                <Clock className="h-3.5 w-3.5 mr-1" />
-                {activityType === 'testing' ? 'Testing' : 'Reading'}: {formatStudyDuration(activeLiveSeconds)}
-              </Badge>
+              {trackSession && (
+                <Badge variant="outline" className="border-emerald-500/40 text-emerald-600 dark:text-emerald-400">
+                  <Clock className="h-3.5 w-3.5 mr-1" />
+                  {activityType === 'testing' ? 'Testing' : 'Reading'}: {formatStudyDuration(activeLiveSeconds)}
+                </Badge>
+              )}
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => void refreshBalance()}
+                disabled={isRefreshing}
+                aria-label="Refresh collated data"
+              >
+                <RefreshCw className={`h-3.5 w-3.5 ${isRefreshing ? 'animate-spin' : ''}`} />
+              </Button>
               <Button
                 size="sm"
                 onClick={() => {
@@ -226,11 +253,13 @@ export const OfflineDataRewardCard: React.FC<OfflineDataRewardCardProps> = ({
               <div className="font-semibold mt-0.5">{formatStudyDuration(balance.testingSeconds)}</div>
             </div>
             <div className="p-2.5 rounded-lg border bg-card/70">
-              <div className="text-muted-foreground text-xs">Total Hours</div>
-              <div className="font-semibold mt-0.5">{balance.totalHours.toFixed(2)} hrs</div>
+              <div className="text-muted-foreground text-xs">Total Collated</div>
+              <div className="font-semibold mt-0.5">
+                {balance.earnedMb} MB ({balance.totalHours.toFixed(2)} hrs)
+              </div>
             </div>
             <div className="p-2.5 rounded-lg border bg-card/70">
-              <div className="text-muted-foreground text-xs">Claimable Data</div>
+              <div className="text-muted-foreground text-xs">Available to Claim</div>
               <div className="font-bold text-emerald-600 dark:text-emerald-400 mt-0.5">
                 {balance.claimableMb} MB
               </div>
@@ -252,10 +281,10 @@ export const OfflineDataRewardCard: React.FC<OfflineDataRewardCardProps> = ({
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2">
               <Smartphone className="h-5 w-5 text-emerald-500" />
-              Claim Offline Study Network Data
+              Claim Collated Network Data
             </DialogTitle>
             <DialogDescription>
-              Convert your offline reading & test hours into claimable mobile data at {NETWORK_DATA_RATE_MB_PER_HOUR} MB per hour.
+              Convert your offline reading &amp; test hours into mobile data at {NETWORK_DATA_RATE_MB_PER_HOUR} MB per hour.
             </DialogDescription>
           </DialogHeader>
 
@@ -266,7 +295,7 @@ export const OfflineDataRewardCard: React.FC<OfflineDataRewardCardProps> = ({
                 <span className="font-semibold">{balance.totalHours.toFixed(2)} hrs</span>
               </div>
               <div className="flex justify-between">
-                <span className="text-muted-foreground">Total Data Earned:</span>
+                <span className="text-muted-foreground">Total Data Collated:</span>
                 <span className="font-semibold">{balance.earnedMb} MB</span>
               </div>
               <div className="flex justify-between">
@@ -305,14 +334,14 @@ export const OfflineDataRewardCard: React.FC<OfflineDataRewardCardProps> = ({
                 disabled={isClaiming}
               />
               <p className="text-xs text-muted-foreground">
-                Minimum claim: {MIN_CLAIMABLE_DATA_MB} MB (12 minutes of active study/testing).
+                Minimum claim: {MIN_CLAIMABLE_DATA_MB} MB (12 minutes of active offline reading or test time).
               </p>
             </div>
 
             {claims.length > 0 && (
               <div className="space-y-2 pt-2 border-t">
                 <div className="flex items-center gap-1.5 text-xs font-semibold text-muted-foreground">
-                  <History className="h-3.5 w-3.5" /> Recent Data Claims
+                  <History className="h-3.5 w-3.5" /> Claim History
                 </div>
                 <div className="space-y-1.5 max-h-36 overflow-y-auto">
                   {claims.slice(0, 5).map((claim) => (

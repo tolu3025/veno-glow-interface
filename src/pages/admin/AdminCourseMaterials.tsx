@@ -12,6 +12,7 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, Di
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger } from '@/components/ui/alert-dialog';
 import { Progress } from '@/components/ui/progress';
 import { OpenStaxImportDialog } from '@/components/admin/OpenStaxImportDialog';
+import { downloadGeneratedCoursePdf } from '@/utils/coursePdfGenerator';
 
 interface CourseMaterial {
   id: string;
@@ -19,6 +20,7 @@ interface CourseMaterial {
   course_code: string;
   course_title: string;
   file_url: string;
+  file_content?: string | null;
   institution: string | null;
   department: string | null;
   created_at: string;
@@ -240,12 +242,14 @@ const AdminCourseMaterials = () => {
 
   const handleDelete = async (id: string, fileUrl: string) => {
     try {
-      // Extract file path from URL
-      const urlParts = fileUrl.split('/');
-      const filePath = urlParts.slice(-2).join('/');
+      if (!fileUrl.startsWith('generated://')) {
+        // Extract file path from URL
+        const urlParts = fileUrl.split('/');
+        const filePath = urlParts.slice(-2).join('/');
 
-      // Delete from storage
-      await supabase.storage.from('documents').remove([filePath]);
+        // Delete from storage
+        await supabase.storage.from('documents').remove([filePath]);
+      }
 
       // Delete from database
       const { error } = await supabase
@@ -269,6 +273,7 @@ const AdminCourseMaterials = () => {
   };
 
   const getFileTypeLabel = (url: string): string => {
+    if (url.startsWith('generated://')) return 'PDF';
     const ext = getFileExtension(url);
     switch (ext) {
       case 'pdf': return 'PDF';
@@ -539,7 +544,14 @@ const AdminCourseMaterials = () => {
                     <Button 
                       variant="outline" 
                       size="sm"
-                      onClick={() => window.open(material.file_url, '_blank')}
+                      onClick={() => {
+                        if (material.file_url.startsWith('generated://')) {
+                          downloadGeneratedCoursePdf(material);
+                          toast.success('Course PDF downloaded');
+                        } else {
+                          window.open(material.file_url, '_blank');
+                        }
+                      }}
                     >
                       <Download className="h-4 w-4" />
                       <span className="ml-2 hidden sm:inline">Download</span>
