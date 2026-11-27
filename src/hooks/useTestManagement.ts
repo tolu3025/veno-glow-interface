@@ -1,7 +1,9 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/providers/AuthProvider';
+import { useStreak } from '@/providers/StreakProvider';
 import { useToast } from '@/hooks/use-toast';
+import { recordCompletedTestToSupabase } from '@/utils/activityHelpers';
 import type { GuestTestTakerInfo } from '@/components/cbt/GuestTestTakerForm';
 
 // Define the allowed difficulty values as a union type
@@ -61,10 +63,13 @@ export const useTestManagement = (testId: string, guestTestTakerInfo?: GuestTest
   const [score, setScore] = useState(0);
   const [saving, setSaving] = useState(false);
   const [savingError, setSavingError] = useState<string | null>(null);
-  const [publicResults, setPublicResults] = useState<any[]>([]);
+  const [publicResults, setPublicResults] = useState<Participant[]>([]);
   
   const { user } = useAuth();
+  const { addQuizCompletion } = useStreak();
   const { toast } = useToast();
+  const startedAtRef = useRef<number>(Date.now());
+  const submittedRef = useRef<boolean>(false);
 
   const fetchTestData = async () => {
     if (!testId) return;
@@ -145,7 +150,7 @@ export const useTestManagement = (testId: string, guestTestTakerInfo?: GuestTest
       // Get user profiles for participants who have user_id
       const userIds = attempts?.filter(attempt => attempt.user_id).map(attempt => attempt.user_id) || [];
       
-      let profilesData: any[] = [];
+      let profilesData: Array<{ user_id: string | null; email: string | null }> = [];
       if (userIds.length > 0) {
         const { data: profiles, error: profilesError } = await supabase
           .from('user_profiles')
@@ -186,6 +191,8 @@ export const useTestManagement = (testId: string, guestTestTakerInfo?: GuestTest
   };
 
   const startTest = () => {
+    startedAtRef.current = Date.now();
+    submittedRef.current = false;
     setTestStarted(true);
     if (test?.time_limit) {
       setTimeRemaining(test.time_limit * 60); // Convert minutes to seconds
@@ -217,6 +224,8 @@ export const useTestManagement = (testId: string, guestTestTakerInfo?: GuestTest
   };
 
   const finishTest = async () => {
+    if (submittedRef.current) return;
+    submittedRef.current = true;
     setSaving(true);
     setSavingError(null);
     
@@ -234,29 +243,30 @@ export const useTestManagement = (testId: string, guestTestTakerInfo?: GuestTest
       setShowResults(true);
       
       // Calculate time taken
-      const timeTaken = test?.time_limit ? (test.time_limit * 60) - timeRemaining : 0;
-      
-      // Save test completion to the existing test_attempts table
-      if (testId !== 'subject') {
-        const completionData = {
-          test_id: testId,
-          user_id: user?.id || null, // Allow null for unregistered users
-          participant_name: guestTestTakerInfo?.fullName || user?.email?.split('@')[0] || 'Anonymous',
-          participant_email: guestTestTakerInfo?.email || user?.email || 'anonymous@test.com',
-          score: finalScore,
-          total_questions: questions.length,
-          time_taken: timeTaken,
-          completed_at: new Date().toISOString()
-        };
+      const elapsedFallback = Math.max(1, Math.round((Date.now() - startedAtRef.current) / 1000));
+      const timeTaken = test?.time_limit
+        ? Math.max(1, (test.time_limit * 60) - timeRemaining)
+        : elapsedFallback;
+      const percentage = questions.length > 0 ? Math.round((finalScore / questions.length) * 100) : 0;
 
-        const { error } = await supabase
-          .from('test_attempts')
-          .insert(completionData);
+      if (user && questions.length > 0) {
+        addQuizCompletion(`test-${testId}`, percentage);
+      }
 
-        if (error) {
-          console.error('Error saving test completion:', error);
-          setSavingError('Failed to save test results');
-        }
+      const result = await recordCompletedTestToSupabase({
+        testId: testId !== 'subject' ? testId : null,
+        userId: user?.id || null,
+        participantName: guestTestTakerInfo?.fullName || user?.email?.split('@')[0] || 'Anonymous',
+        participantEmail: guestTestTakerInfo?.email || user?.email || 'anonymous@test.com',
+        subject: test?.subject || 'General',
+        testTitle: test?.title || 'CBT Test',
+        score: finalScore,
+        totalQuestions: questions.length,
+        timeTakenSeconds: timeTaken,
+      });
+
+      if (!result.saved && result.error) {
+        setSavingError('Failed to save test results');
       }
       
       // Load public results if needed
@@ -273,6 +283,7 @@ export const useTestManagement = (testId: string, guestTestTakerInfo?: GuestTest
   };
 
   const resetTest = () => {
+    submittedRef.current = false;
     setTestStarted(false);
     setCurrentQuestion(0);
     setSelectedAnswer(null);
@@ -413,7 +424,7 @@ export const useTestManagement = (testId: string, guestTestTakerInfo?: GuestTest
     
     try {
       // Create a type-safe updates object
-      const sanitizedUpdates: Record<string, any> = { ...updates };
+      const sanitizedUpdates: Partial<TestData> = { ...updates };
       
       // Ensure difficulty is one of the allowed values if it's being updated
       if (updates.difficulty && !["beginner", "intermediate", "advanced"].includes(updates.difficulty as string)) {

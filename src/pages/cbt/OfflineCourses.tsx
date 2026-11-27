@@ -1,5 +1,5 @@
 import React, { useState, useMemo, useEffect, useCallback } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useLocation } from 'react-router-dom';
 import { motion } from 'framer-motion';
 import {
   ArrowLeft,
@@ -45,10 +45,12 @@ import { useOfflineLibrary } from '@/hooks/useOfflineLibrary';
 import {
   LibraryCatalogItem,
   OfflineCourseTest,
+  OfflineLibraryService,
   OfflineTestAttempt,
   SyncedOfflineCourse,
 } from '@/services/offlineLibraryService';
 import { OfflineCourseTestService } from '@/services/offlineCourseTestService';
+import { useStreak } from '@/providers/StreakProvider';
 import { toast } from 'sonner';
 
 function formatClock(totalSeconds: number): string {
@@ -59,6 +61,7 @@ function formatClock(totalSeconds: number): string {
 
 const OfflineCourses: React.FC = () => {
   const navigate = useNavigate();
+  const location = useLocation();
   const {
     isOnline,
     catalog,
@@ -79,6 +82,7 @@ const OfflineCourses: React.FC = () => {
     updateReadingProgress,
     downloadOfflineFile,
   } = useOfflineLibrary();
+  const { addQuizCompletion } = useStreak();
 
   const [activeTab, setActiveTab] = useState('courses');
   const [searchTerm, setSearchTerm] = useState('');
@@ -224,6 +228,18 @@ const OfflineCourses: React.FC = () => {
     setTestStartedAt(Date.now());
   }, []);
 
+  useEffect(() => {
+    const state = location.state as { launchTestId?: string } | null;
+    if (!state?.launchTestId) return;
+
+    OfflineLibraryService.getOfflineTestById(state.launchTestId).then((found) => {
+      if (found) {
+        launchTestRunner(found);
+      }
+    });
+    window.history.replaceState({}, document.title);
+  }, [location.state, launchTestRunner]);
+
   const handleSubmitTest = useCallback(async () => {
     if (!activeTest || submittedResult) return;
 
@@ -262,8 +278,12 @@ const OfflineCourses: React.FC = () => {
     };
 
     await recordOfflineAttempt(attempt);
+    addQuizCompletion(`offline-${activeTest.id}`, percentage);
+    if (isOnline) {
+      void syncPendingAttempts();
+    }
     toast.success(`Test submitted! Score: ${correct}/${total} (${percentage}%)`);
-  }, [activeTest, submittedResult, answers, testStartedAt, recordOfflineAttempt]);
+  }, [activeTest, submittedResult, answers, testStartedAt, recordOfflineAttempt, addQuizCompletion, isOnline, syncPendingAttempts]);
 
   // Countdown timer for active CBT test
   useEffect(() => {

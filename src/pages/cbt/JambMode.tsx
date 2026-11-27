@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
@@ -6,6 +6,8 @@ import { toast } from 'sonner';
 import { ArrowLeft, Check, Clock, Loader2, ChevronLeft, ChevronRight, Menu, X, Eye, Trophy } from 'lucide-react';
 import { supabase } from '@/integrations/supabase/client';
 import { sanitizeHtml } from '@/lib/sanitize';
+import { useStreak } from '@/providers/StreakProvider';
+import { recordCompletedTestToSupabase } from '@/utils/activityHelpers';
 
 const JAMB_SUBJECTS = [
   { id: 'mathematics', label: 'Mathematics' },
@@ -49,6 +51,8 @@ const TOTAL_TIME = 120 * 60;
 
 const JambMode = () => {
   const navigate = useNavigate();
+  const { addQuizCompletion } = useStreak();
+  const examStartedAtRef = useRef<number>(Date.now());
   const [phase, setPhase] = useState<Phase>('select');
   const [selectedSubjects, setSelectedSubjects] = useState<string[]>([]);
   const [subjectQuestions, setSubjectQuestions] = useState<SubjectQuestions[]>([]);
@@ -86,6 +90,7 @@ const JambMode = () => {
       if (!data?.questions) throw new Error('No questions returned');
 
       // Edge function now merges english+lit into Use of English
+      examStartedAtRef.current = Date.now();
       setSubjectQuestions(data.questions);
       setPhase('exam');
     } catch (err) {
@@ -145,21 +150,41 @@ const JambMode = () => {
   const recordChallengeScore = async (totalCorrect: number, totalQuestions: number, jambScore: number) => {
     try {
       const { data: { user: currentUser } } = await supabase.auth.getUser();
-      if (!currentUser) return;
+      if (!currentUser || totalQuestions <= 0) return;
+
+      const percentage = Math.round((totalCorrect / totalQuestions) * 100);
+      const elapsedSeconds = Math.max(1, Math.round((Date.now() - examStartedAtRef.current) / 1000));
+      const subjectNames = subjectQuestions.map(sq => sq.label || sq.subject).join(', ');
+
+      addQuizCompletion('jamb-mock', percentage);
+
+      await recordCompletedTestToSupabase({
+        testId: null,
+        userId: currentUser.id,
+        participantName: currentUser.user_metadata?.full_name || currentUser.email?.split('@')[0] || 'Student',
+        participantEmail: currentUser.email || null,
+        subject: `JAMB Mock (${subjectNames || '4 Subjects'})`,
+        testTitle: `JAMB UTME Mock (${jambScore}/400)`,
+        score: totalCorrect,
+        totalQuestions,
+        timeTakenSeconds: elapsedSeconds,
+      });
+
       const { data: season } = await supabase
         .from('jamb_challenge_seasons')
         .select('id')
         .eq('is_active', true)
         .order('created_at', { ascending: false })
         .limit(1)
-        .single();
+        .maybeSingle();
+
       if (!season) return;
       await supabase.from('jamb_challenge_scores').insert({
         user_id: currentUser.id,
         season_id: season.id,
         score: totalCorrect,
         total_questions: totalQuestions,
-        percentage: Math.round((totalCorrect / totalQuestions) * 100),
+        percentage,
         points: jambScore,
       });
     } catch (err) {

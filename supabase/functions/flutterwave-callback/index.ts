@@ -30,6 +30,44 @@ function extractPaymentIdFromTxRef(txRef?: string | null): string | undefined {
   return undefined;
 }
 
+async function recordPaymentActivity(
+  supabase: ReturnType<typeof createClient>,
+  userId: string,
+  email: string | null,
+  activity: { type: string; description: string; timestamp: string }
+) {
+  try {
+    const { data: profile } = await supabase
+      .from('user_profiles')
+      .select('id, user_id, activities')
+      .or(`user_id.eq.${userId},id.eq.${userId}`)
+      .limit(1)
+      .maybeSingle();
+
+    if (profile) {
+      const existing = Array.isArray(profile.activities) ? profile.activities : [];
+      await supabase
+        .from('user_profiles')
+        .update({
+          user_id: profile.user_id || userId,
+          activities: [...existing, activity].slice(-200),
+          updated_at: new Date().toISOString(),
+        })
+        .eq('id', profile.id);
+    } else {
+      await supabase.from('user_profiles').insert({
+        id: userId,
+        user_id: userId,
+        email,
+        points: 0,
+        activities: [activity],
+      });
+    }
+  } catch (err) {
+    console.warn('Could not log payment activity to user_profiles:', err);
+  }
+}
+
 serve(async (req) => {
   console.log('Flutterwave callback invoked:', { method: req.method, url: req.url });
 
@@ -83,8 +121,8 @@ serve(async (req) => {
 
       if (body.event === 'charge.completed' && body.data) {
         isWebhook = true;
-        const webhookSecretHash = Deno.env.get('FLUTTERWAVE_WEBHOOK_HASH');
-        const incomingHash = req.headers.get('verif-hash');
+        const webhookSecretHash = Deno.env.get('FLUTTERWAVE_WEBHOOK_HASH')?.trim();
+        const incomingHash = req.headers.get('verif-hash')?.trim();
         if (webhookSecretHash && incomingHash !== webhookSecretHash) {
           console.error('Invalid Flutterwave webhook signature');
           return new Response(
@@ -118,7 +156,7 @@ serve(async (req) => {
       }
     }
 
-    const flutterwaveSecretKey = Deno.env.get('FLUTTERWAVE_SECRET_KEY');
+    const flutterwaveSecretKey = Deno.env.get('FLUTTERWAVE_SECRET_KEY')?.trim();
     const supabaseUrl = Deno.env.get('SUPABASE_URL');
     const supabaseKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY');
 
@@ -250,6 +288,20 @@ serve(async (req) => {
             .eq('payment_reference', verifiedTxRef);
         }
 
+        const buyerUserId = meta.user_id;
+        if (buyerUserId) {
+          await recordPaymentActivity(
+            supabase,
+            buyerUserId,
+            verifiedTx.customer?.email || null,
+            {
+              type: 'tutorial_purchase',
+              description: `Purchased marketplace tutorial (${verifiedTx.currency || 'NGN'} ${verifiedTx.amount || ''})`.trim(),
+              timestamp: new Date().toISOString(),
+            }
+          );
+        }
+
         if (req.method === 'GET') {
           const successUrl = new URL(`${frontendUrl}/payment/success`);
           successUrl.searchParams.set('type', 'tutorial');
@@ -337,11 +389,11 @@ serve(async (req) => {
           throw updatePayError;
         }
 
-        // Grant or extend feature access
+        // Grant or extend feature access safely (check existing row first, then update or insert)
         if (paymentRecord.user_id && resolvedFeatureType) {
           const { data: existingAccess } = await supabase
             .from('user_feature_access')
-            .select('expires_at')
+            .select('id, expires_at')
             .eq('user_id', paymentRecord.user_id)
             .eq('feature_type', resolvedFeatureType)
             .maybeSingle();
@@ -354,24 +406,39 @@ serve(async (req) => {
           const expiryDate = new Date(baseDate);
           expiryDate.setMonth(expiryDate.getMonth() + 1);
 
-          const { error: accessError } = await supabase
-            .from('user_feature_access')
-            .upsert(
-              {
-                user_id: paymentRecord.user_id,
-                feature_type: resolvedFeatureType,
-                access_count: -1,
-                unlimited_access: true,
-                expires_at: expiryDate.toISOString(),
-                updated_at: now.toISOString(),
-              },
-              { onConflict: 'user_id,feature_type' }
-            );
+          const accessPayload = {
+            user_id: paymentRecord.user_id,
+            feature_type: resolvedFeatureType,
+            access_count: -1,
+            unlimited_access: true,
+            expires_at: expiryDate.toISOString(),
+            updated_at: now.toISOString(),
+          };
+
+          const { error: accessError } = existingAccess?.id
+            ? await supabase
+                .from('user_feature_access')
+                .update(accessPayload)
+                .eq('id', existingAccess.id)
+            : await supabase
+                .from('user_feature_access')
+                .insert(accessPayload);
 
           if (accessError) {
             console.error('Failed to grant user_feature_access:', accessError);
             throw accessError;
           }
+
+          await recordPaymentActivity(
+            supabase,
+            paymentRecord.user_id,
+            verifiedTx.customer?.email || null,
+            {
+              type: 'subscription_payment',
+              description: `Activated ${resolvedFeatureType.replace('_', ' ')} subscription`,
+              timestamp: now.toISOString(),
+            }
+          );
         }
       }
 

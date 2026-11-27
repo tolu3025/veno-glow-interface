@@ -1,5 +1,5 @@
 import React, { useState, useMemo, useEffect } from "react";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useLocation } from "react-router-dom";
 import { motion } from "framer-motion";
 import {
   Search,
@@ -22,6 +22,7 @@ import {
   Loader2,
   Eye,
   Upload,
+  Layers,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -55,6 +56,7 @@ import {
   OfflineLibraryService,
   SyncedOfflineCourse,
 } from "@/services/offlineLibraryService";
+import { TopicLibraryBuilder } from "@/components/cbt/TopicLibraryBuilder";
 import { toast } from "sonner";
 
 function formatBytes(bytes: number): string {
@@ -77,6 +79,13 @@ function formatRelativeTime(iso?: string): string {
 
 const Library = () => {
   const navigate = useNavigate();
+  const location = useLocation();
+  const navState = location.state as {
+    initialTab?: string;
+    initialSubject?: string;
+    initialTopic?: string;
+    initialExamType?: string;
+  } | null;
   const {
     isOnline,
     catalog,
@@ -98,11 +107,17 @@ const Library = () => {
     downloadOfflineFile,
   } = useOfflineLibrary();
 
-  const [activeTab, setActiveTab] = useState("all");
+  const [activeTab, setActiveTab] = useState(navState?.initialTab || "all");
   const [searchTerm, setSearchTerm] = useState("");
   const [selectedSubject, setSelectedSubject] = useState<string>("all");
   const [syncFilter, setSyncFilter] = useState<string>("all");
   const [isFiltersOpen, setIsFiltersOpen] = useState(false);
+
+  useEffect(() => {
+    if (navState?.initialTab) {
+      setActiveTab(navState.initialTab);
+    }
+  }, [navState?.initialTab]);
 
   // Offline reader modal state
   const [readerCourse, setReaderCourse] = useState<SyncedOfflineCourse | null>(null);
@@ -384,6 +399,15 @@ const Library = () => {
           <Button
             variant="outline"
             size="sm"
+            onClick={() => setActiveTab("topic_libraries")}
+            className="flex-1 md:flex-initial"
+          >
+            <Layers className="h-4 w-4 mr-1.5" />
+            Generate by Topic
+          </Button>
+          <Button
+            variant="outline"
+            size="sm"
             onClick={() => navigate("/cbt/offline-courses")}
             className="flex-1 md:flex-initial"
           >
@@ -564,12 +588,15 @@ const Library = () => {
 
       {/* Tabs */}
       <Tabs value={activeTab} onValueChange={setActiveTab} className="w-full">
-        <TabsList className="grid grid-cols-2 sm:grid-cols-5 h-auto gap-1 mb-6">
+        <TabsList className="grid grid-cols-2 sm:grid-cols-6 h-auto gap-1 mb-6">
           <TabsTrigger value="all" className="text-xs sm:text-sm py-2">
             All ({mergedItems.length})
           </TabsTrigger>
           <TabsTrigger value="synced" className="text-xs sm:text-sm py-2">
             Synced Offline ({syncedCourses.length})
+          </TabsTrigger>
+          <TabsTrigger value="topic_libraries" className="text-xs sm:text-sm py-2">
+            Topic Libraries
           </TabsTrigger>
           <TabsTrigger value="courses" className="text-xs sm:text-sm py-2">
             Courses
@@ -582,7 +609,16 @@ const Library = () => {
           </TabsTrigger>
         </TabsList>
 
-        <TabsContent value={activeTab} className="space-y-4">
+        <TabsContent value="topic_libraries" className="space-y-4">
+          <TopicLibraryBuilder
+            initialSubject={navState?.initialSubject || "all"}
+            initialTopic={navState?.initialTopic}
+            initialExamType={navState?.initialExamType || "all"}
+            onLibraryGenerated={() => refreshLibrary({ runAutoSync: false, silent: true })}
+          />
+        </TabsContent>
+
+        <TabsContent value={activeTab !== "topic_libraries" ? activeTab : "__hidden__"} className="space-y-4">
           {isLoading ? (
             <Card>
               <CardContent className="py-12 flex flex-col items-center justify-center gap-3">

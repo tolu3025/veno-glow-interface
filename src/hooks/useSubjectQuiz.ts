@@ -1,8 +1,12 @@
 
-import { useState, useEffect } from 'react';
-import { supabase } from '@/integrations/supabase/client';
+import { useState, useEffect, useRef } from 'react';
+import { supabase, isOnline } from '@/integrations/supabase/client';
 import { toast } from 'sonner';
 import { useNavigate } from 'react-router-dom';
+import { useAuth } from '@/providers/AuthProvider';
+import { useStreak } from '@/providers/StreakProvider';
+import { recordCompletedTestToSupabase } from '@/utils/activityHelpers';
+import { OfflineLibraryService } from '@/services/offlineLibraryService';
 
 type QuizQuestion = {
   id: string;
@@ -14,10 +18,43 @@ type QuizQuestion = {
   explanation?: string;
 };
 
-export const useSubjectQuiz = (location: any, settings: any) => {
+interface QuizLocationState {
+  state?: {
+    subject?: string;
+    topicTitle?: string;
+    settings?: {
+      difficulty?: string;
+      timeLimit?: number;
+      questionsCount?: number;
+      questionSource?: string;
+    };
+  };
+}
+
+interface QuizSettings {
+  difficulty?: string;
+  timeLimit?: number;
+  questionsCount?: number;
+  questionSource?: string;
+}
+
+interface SubjectTestDetails {
+  id: string;
+  title: string;
+  description: string;
+  creator_id: string;
+  time_limit: number;
+  results_visibility: string;
+  allow_retakes: boolean;
+  subject: string;
+}
+
+export const useSubjectQuiz = (location: QuizLocationState, settings: QuizSettings) => {
   const navigate = useNavigate();
+  const { user } = useAuth();
+  const { addQuizCompletion } = useStreak();
   const [questions, setQuestions] = useState<QuizQuestion[]>([]);
-  const [testDetails, setTestDetails] = useState<any>(null);
+  const [testDetails, setTestDetails] = useState<SubjectTestDetails | null>(null);
   const [loading, setLoading] = useState(true);
   
   // Subject quiz state
@@ -28,6 +65,8 @@ export const useSubjectQuiz = (location: any, settings: any) => {
   const [timeRemaining, setTimeRemaining] = useState(0);
   const [showResults, setShowResults] = useState(false);
   const [score, setScore] = useState(0);
+  const startedAtRef = useRef<number>(Date.now());
+  const submittedRef = useRef<boolean>(false);
 
   const loadSubjectQuiz = async () => {
     try {
@@ -47,13 +86,23 @@ export const useSubjectQuiz = (location: any, settings: any) => {
       
       setTestDetails(subjectTestDetails);
       
-      const difficultyFilter = settingsFromState.difficulty === 'all' 
-        ? ['beginner', 'intermediate', 'advanced'] 
-        : [settingsFromState.difficulty];
+      const allowedDifficulties = ['beginner', 'intermediate', 'advanced'] as const;
+      type AllowedDifficulty = (typeof allowedDifficulties)[number];
+      const requestedDiff = settingsFromState.difficulty as AllowedDifficulty | undefined;
+      const difficultyFilter: AllowedDifficulty[] =
+        !requestedDiff || settingsFromState.difficulty === 'all' || !allowedDifficulties.includes(requestedDiff)
+          ? [...allowedDifficulties]
+          : [requestedDiff];
       
       console.log(`Fetching questions for subject: ${subject} with difficulty: ${difficultyFilter.join(', ')}`);
       
-      let allQuestions: any[] = [];
+      let allQuestions: Array<{
+        id: string;
+        question: string;
+        options: unknown;
+        answer: number;
+        explanation?: string | null;
+      }> = [];
       
       // Fetch from question bank if needed - use case-insensitive matching
       if (settingsFromState.questionSource === 'question_bank' || settingsFromState.questionSource === 'mixed') {
@@ -61,9 +110,7 @@ export const useSubjectQuiz = (location: any, settings: any) => {
           .from('questions')
           .select('*')
           .ilike('subject', `%${subject}%`) // Use case-insensitive partial matching
-          .in('difficulty', settingsFromState.difficulty === 'all' ? 
-              ['beginner', 'intermediate', 'advanced'] : 
-              [settingsFromState.difficulty]);
+          .in('difficulty', difficultyFilter);
               
         if (bankError) {
           console.error("Error fetching bank questions:", bankError);
@@ -79,9 +126,7 @@ export const useSubjectQuiz = (location: any, settings: any) => {
           .from('test_questions')
           .select('*')
           .ilike('subject', `%${subject}%`) // Use case-insensitive partial matching
-          .in('difficulty', settingsFromState.difficulty === 'all' ? 
-              ['beginner', 'intermediate', 'advanced'] : 
-              [settingsFromState.difficulty]);
+          .in('difficulty', difficultyFilter);
               
         if (testError) {
           console.error("Error fetching test questions:", testError);
@@ -118,9 +163,7 @@ export const useSubjectQuiz = (location: any, settings: any) => {
               .from('questions')
               .select('*')
               .eq('subject', exactMatch)
-              .in('difficulty', settingsFromState.difficulty === 'all' ? 
-                  ['beginner', 'intermediate', 'advanced'] : 
-                  [settingsFromState.difficulty]);
+              .in('difficulty', difficultyFilter);
                   
             if (!bankError && bankQuestions) {
               allQuestions = [...allQuestions, ...bankQuestions];
@@ -132,9 +175,7 @@ export const useSubjectQuiz = (location: any, settings: any) => {
               .from('test_questions')
               .select('*')
               .eq('subject', exactMatch)
-              .in('difficulty', settingsFromState.difficulty === 'all' ? 
-                  ['beginner', 'intermediate', 'advanced'] : 
-                  [settingsFromState.difficulty]);
+              .in('difficulty', difficultyFilter);
                   
             if (!testError && testQuestions) {
               allQuestions = [...allQuestions, ...testQuestions];
@@ -163,7 +204,7 @@ export const useSubjectQuiz = (location: any, settings: any) => {
         text: q.question,
         question: q.question,
         options: Array.isArray(q.options) ? 
-          q.options.map((opt: any) => String(opt)) : [],
+          q.options.map((opt) => String(opt)) : [],
         correctOption: q.answer,
         answer: q.answer,
         explanation: q.explanation
@@ -181,6 +222,8 @@ export const useSubjectQuiz = (location: any, settings: any) => {
   };
 
   const startTest = () => {
+    startedAtRef.current = Date.now();
+    submittedRef.current = false;
     setTestStarted(true);
     setUserAnswers(new Array(questions.length).fill(null));
     if (testDetails?.time_limit) {
@@ -211,7 +254,10 @@ export const useSubjectQuiz = (location: any, settings: any) => {
     }
   };
 
-  const finishTest = () => {
+  const finishTest = async () => {
+    if (submittedRef.current) return;
+    submittedRef.current = true;
+
     let correctAnswers = 0;
     questions.forEach((question, index) => {
       if (userAnswers[index] === question.answer) {
@@ -221,6 +267,52 @@ export const useSubjectQuiz = (location: any, settings: any) => {
     
     setScore(correctAnswers);
     setShowResults(true);
+
+    const total = questions.length;
+    if (total <= 0) return;
+
+    const subjectName = testDetails?.subject || location.state?.subject || 'Practice';
+    const topicTitle = location.state?.topicTitle as string | undefined;
+    const quizTitle = topicTitle ? `${subjectName} - ${topicTitle}` : `${subjectName} Practice Quiz`;
+    const timeLimitSec = testDetails?.time_limit ? testDetails.time_limit * 60 : 0;
+    const elapsedByClock = Math.max(1, Math.round((Date.now() - startedAtRef.current) / 1000));
+    const timeTaken = timeLimitSec > 0 ? Math.max(1, timeLimitSec - timeRemaining) : elapsedByClock;
+    const percentage = Math.round((correctAnswers / total) * 100);
+    const completedAt = new Date().toISOString();
+
+    if (user) {
+      addQuizCompletion(`subject-${subjectName}`, percentage);
+    }
+
+    if (isOnline()) {
+      await recordCompletedTestToSupabase({
+        testId: null,
+        userId: user?.id || null,
+        participantName: user?.user_metadata?.full_name || user?.email?.split('@')[0] || 'Student',
+        participantEmail: user?.email || 'anonymous@test.com',
+        subject: subjectName,
+        testTitle: quizTitle,
+        score: correctAnswers,
+        totalQuestions: total,
+        timeTakenSeconds: timeTaken,
+        completedAt,
+      });
+    } else if (user) {
+      await OfflineLibraryService.saveOfflineAttempt({
+        id: `att_subj_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+        testId: `subject-${subjectName}`,
+        courseId: `subject-${subjectName}`,
+        courseCode: subjectName.toUpperCase().slice(0, 12),
+        courseName: quizTitle,
+        score: correctAnswers,
+        totalQuestions: total,
+        percentage,
+        timeTakenSeconds: timeTaken,
+        answers: {},
+        completedAt,
+        syncStatus: 'pending',
+      });
+    }
   };
 
   useEffect(() => {

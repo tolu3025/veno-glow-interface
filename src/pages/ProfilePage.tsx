@@ -13,11 +13,11 @@ import { toast } from 'sonner';
 import AppNavigation from "@/components/cbt/AppNavigation";
 import ProfileEditor from "@/components/profile/ProfileEditor";
 import { supabase } from "@/integrations/supabase/client";
-import { Json } from "@/integrations/supabase/types";
+import { ensureUserProfile, normalizeActivities, UserActivityItem } from "@/utils/activityHelpers";
 
 interface UserProfile {
   points: number;
-  activities: any[]; // Define as any[] to accommodate parsed Json
+  activities: UserActivityItem[];
   email?: string;
   id?: string;
   user_id?: string;
@@ -102,35 +102,40 @@ const ProfilePage = () => {
   }, [user]);
 
   const fetchUserProfile = async () => {
+    if (!user?.id) {
+      setLoading(false);
+      return;
+    }
+
     try {
-      // Get user profile data including points and activities
-      const { data, error } = await supabase
-        .from('user_profiles')
-        .select('*')
-        .eq('id', user?.id)
-        .single();
-        
-      if (error) {
-        console.error('Error fetching profile:', error);
-        return;
-      }
-      
-      // Transform the data to ensure activities is an array
+      const data = await ensureUserProfile(user.id, user.email);
+      if (!data) return;
+
+      const activities = normalizeActivities(data.activities);
       const profileData: UserProfile = {
         points: data.points || 0,
-        activities: Array.isArray(data.activities) ? data.activities : []
+        activities,
+        email: data.email || undefined,
+        id: data.id,
+        user_id: data.user_id || undefined,
       };
-      
+
       setUserProfile(profileData);
-      
-      // Get recent activities
-      if (profileData.activities && Array.isArray(profileData.activities)) {
-        const sorted = [...profileData.activities].sort((a: Activity, b: Activity) => 
-          new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime()
-        );
-        setRecentActivity(sorted.slice(0, 3));
-      }
-      
+
+      const sorted = [...activities].sort(
+        (a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime()
+      );
+      setRecentActivity(sorted.slice(0, 3) as Activity[]);
+
+      const uniqueActivityTypes = new Set<string>();
+      activities.forEach((activity) => {
+        if (activity.type) uniqueActivityTypes.add(activity.type);
+      });
+      setTestStats((prev) => ({
+        ...prev,
+        achievements: Math.min(7, uniqueActivityTypes.size),
+      }));
+
       // Show toast notification for realtime updates (only if not initial load)
       if (!loading) {
         toast.info("Profile data updated", {
@@ -145,39 +150,33 @@ const ProfilePage = () => {
   };
   
   const fetchTestStats = async () => {
+    if (!user?.id) return;
+
     try {
       // Get completed test count
       const { data: attempts, error: attemptsError } = await supabase
         .from('test_attempts')
         .select('*')
-        .eq('user_id', user?.id);
+        .eq('user_id', user.id);
         
       if (attemptsError) throw attemptsError;
       
-      const completedTests = attempts?.length || 0;
+      const validAttempts = (attempts || []).filter((a) => (a.total_questions || 0) > 0);
+      const completedTests = validAttempts.length;
       
       // Calculate average score
       let totalScore = 0;
-      attempts?.forEach(attempt => {
+      validAttempts.forEach(attempt => {
         totalScore += (attempt.score / attempt.total_questions) * 100;
       });
       
       const averageScore = completedTests > 0 ? Math.round(totalScore / completedTests) : 0;
       
-      // For demonstration, we'll calculate achievements as 7/12 based on activity types
-      // In a real app, this would be more sophisticated
-      const uniqueActivityTypes = new Set();
-      userProfile?.activities?.forEach(activity => {
-        if (activity.type) uniqueActivityTypes.add(activity.type);
-      });
-      
-      const achievements = Math.min(7, uniqueActivityTypes.size);
-      
-      setTestStats({
+      setTestStats((prev) => ({
+        ...prev,
         completedTests,
         averageScore,
-        achievements
-      });
+      }));
       
     } catch (error) {
       console.error('Error fetching test stats:', error);

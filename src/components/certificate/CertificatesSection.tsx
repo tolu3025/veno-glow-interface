@@ -34,43 +34,47 @@ const CertificatesSection = () => {
       setIsLoading(true);
       
       try {
-        // Get user's completed tests with high scores
+        // Get user's completed tests and filter by >= 80% score
         const { data: testData, error: testError } = await supabase
           .from('test_attempts')
-          .select('id, test_id, score, completed_at, total_questions')
+          .select('id, test_id, score, completed_at, total_questions, subject')
           .eq('user_id', user.id)
-          .gte('score', 80) // Only high-scoring tests qualify for certificates
           .order('completed_at', { ascending: false });
         
         if (testError) throw testError;
         
-        // Get test names for these attempts
-        const testIds = testData?.map(test => test.test_id) || [];
+        const qualifyingAttempts = (testData || []).filter(
+          (test) => test.total_questions > 0 && (test.score / test.total_questions) * 100 >= 80
+        );
+
+        // Get test names for attempts linked to user_tests
+        const testIds = qualifyingAttempts
+          .map((test) => test.test_id)
+          .filter((id): id is string => Boolean(id));
         
+        let testsInfo: Array<{ id: string; title: string }> = [];
         if (testIds.length > 0) {
-          const { data: testsInfo, error: testsError } = await supabase
+          const { data, error: testsError } = await supabase
             .from('user_tests')
             .select('id, title')
             .in('id', testIds);
           
           if (testsError) throw testsError;
-          
-          // Map them together to create certificates
-          const userCertificates = testData?.map(test => {
-            const testInfo = testsInfo?.find(t => t.id === test.test_id);
-            return {
-              id: test.id,
-              name: testInfo?.title || 'CBT Achievement',
-              date: test.completed_at || new Date().toISOString(),
-              score: Math.round((test.score / test.total_questions) * 100),
-              unlocked: true
-            };
-          }) || [];
-          
-          setCertificates(userCertificates);
-        } else {
-          setCertificates([]);
+          if (data) testsInfo = data;
         }
+
+        const userCertificates = qualifyingAttempts.map((test) => {
+          const testInfo = test.test_id ? testsInfo.find((t) => t.id === test.test_id) : undefined;
+          return {
+            id: test.id,
+            name: testInfo?.title || (test.subject ? `${test.subject} Assessment` : 'CBT Achievement'),
+            date: test.completed_at || new Date().toISOString(),
+            score: Math.round((test.score / test.total_questions) * 100),
+            unlocked: true
+          };
+        });
+          
+        setCertificates(userCertificates);
       } catch (error) {
         console.error('Error fetching certificates:', error);
         // We don't show an error toast anymore, just set empty certificates

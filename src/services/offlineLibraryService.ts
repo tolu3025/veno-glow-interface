@@ -122,17 +122,51 @@ export interface OfflineTestAttempt {
   syncStatus: 'pending' | 'synced';
 }
 
+export interface CachedBankQuestion {
+  id: string;
+  source: 'question_bank' | 'user_test';
+  subject: string;
+  topic: string;
+  explicitTopic?: string | null;
+  difficulty: 'beginner' | 'intermediate' | 'advanced';
+  semester?: string | null;
+  question: string;
+  options: string[];
+  answer: number;
+  explanation?: string | null;
+  updated_at?: string | null;
+}
+
+export interface TopicOfflineLibrary {
+  id: string;
+  title: string;
+  subject: string;
+  topics: string[];
+  difficulty: string;
+  examTypes: string[];
+  questions: CachedBankQuestion[];
+  pastQuestions: LibraryCatalogItem[];
+  studyNotesText: string;
+  generatedTestId?: string;
+  storedBytes: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
 const DB_NAME = 'veno_offline_library_db';
-const DB_VERSION = 2;
+const DB_VERSION = 3;
 const STORE_COURSES = 'courses';
 const STORE_CATALOG = 'catalog_cache';
 const STORE_QUEUE = 'sync_queue';
 const STORE_META = 'meta';
 const STORE_TESTS = 'offline_tests';
 const STORE_ATTEMPTS = 'offline_test_attempts';
+const STORE_QUESTION_BANK = 'question_bank_cache';
+const STORE_TOPIC_LIBRARIES = 'topic_libraries';
 
 const META_LAST_CATALOG_SYNC = 'last_catalog_sync_at';
 const META_LAST_COURSE_SYNC = 'last_course_sync_at';
+const META_LAST_QBANK_SYNC = 'last_qbank_sync_at';
 
 function openLibraryDB(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
@@ -175,6 +209,19 @@ function openLibraryDB(): Promise<IDBDatabase> {
         attemptStore.createIndex('testId', 'testId', { unique: false });
         attemptStore.createIndex('courseId', 'courseId', { unique: false });
         attemptStore.createIndex('syncStatus', 'syncStatus', { unique: false });
+      }
+
+      if (!db.objectStoreNames.contains(STORE_QUESTION_BANK)) {
+        const qStore = db.createObjectStore(STORE_QUESTION_BANK, { keyPath: 'id' });
+        qStore.createIndex('subject', 'subject', { unique: false });
+        qStore.createIndex('topic', 'topic', { unique: false });
+        qStore.createIndex('difficulty', 'difficulty', { unique: false });
+      }
+
+      if (!db.objectStoreNames.contains(STORE_TOPIC_LIBRARIES)) {
+        const libStore = db.createObjectStore(STORE_TOPIC_LIBRARIES, { keyPath: 'id' });
+        libStore.createIndex('subject', 'subject', { unique: false });
+        libStore.createIndex('updatedAt', 'updatedAt', { unique: false });
       }
     };
 
@@ -860,6 +907,21 @@ export class OfflineLibraryService {
         if (!error) {
           await idbPut(STORE_ATTEMPTS, { ...attempt, syncStatus: 'synced' });
           syncedCount++;
+
+          const { appendToUserActivities } = await import('@/utils/activityHelpers');
+          await appendToUserActivities(
+            user.id,
+            {
+              type: 'test_completed',
+              description: `Completed ${attempt.courseCode} - ${attempt.courseName} (${attempt.score}/${attempt.totalQuestions}, ${attempt.percentage}%)`,
+              subject: `${attempt.courseCode} - ${attempt.courseName}`,
+              score: attempt.score,
+              total_questions: attempt.totalQuestions,
+              percentage: attempt.percentage,
+              timestamp: attempt.completedAt,
+            },
+            user.email
+          );
         }
       } catch (err) {
         console.warn('Failed to sync offline attempt:', err);
@@ -867,5 +929,38 @@ export class OfflineLibraryService {
     }
 
     return syncedCount;
+  }
+
+  // --- Question Bank Cache & Topic Offline Libraries ---
+
+  static async replaceQuestionBankCache(questions: CachedBankQuestion[]): Promise<void> {
+    await idbReplaceAll(STORE_QUESTION_BANK, questions);
+    await setMetaValue(META_LAST_QBANK_SYNC, new Date().toISOString());
+  }
+
+  static async getCachedQuestionBank(): Promise<CachedBankQuestion[]> {
+    return idbGetAll<CachedBankQuestion>(STORE_QUESTION_BANK);
+  }
+
+  static async getLastQuestionBankSyncAt(): Promise<string | undefined> {
+    return getMetaValue(META_LAST_QBANK_SYNC);
+  }
+
+  static async saveTopicLibrary(library: TopicOfflineLibrary): Promise<TopicOfflineLibrary> {
+    await idbPut(STORE_TOPIC_LIBRARIES, library);
+    return library;
+  }
+
+  static async getTopicLibraries(): Promise<TopicOfflineLibrary[]> {
+    const all = await idbGetAll<TopicOfflineLibrary>(STORE_TOPIC_LIBRARIES);
+    return all.sort((a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime());
+  }
+
+  static async getTopicLibraryById(id: string): Promise<TopicOfflineLibrary | undefined> {
+    return idbGet<TopicOfflineLibrary>(STORE_TOPIC_LIBRARIES, id);
+  }
+
+  static async deleteTopicLibrary(id: string): Promise<void> {
+    await idbDelete(STORE_TOPIC_LIBRARIES, id);
   }
 }

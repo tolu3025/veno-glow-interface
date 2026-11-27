@@ -9,6 +9,7 @@ import { useAuth } from "@/providers/AuthProvider";
 import { useNavigate } from "react-router-dom";
 import { VenoLogo } from "@/components/ui/logo";
 import { supabase } from '@/integrations/supabase/client';
+import { ensureUserProfile, normalizeActivities, UserActivityItem } from '@/utils/activityHelpers';
 import CertificatesSection from '@/components/certificate/CertificatesSection';
 const DashboardPage = () => {
   const {
@@ -58,24 +59,19 @@ const DashboardPage = () => {
           console.error('Error fetching test attempts:', testError);
         }
 
-        // Fetch user profile
-        const {
-          data: userProfile,
-          error: profileError
-        } = await supabase.from('user_profiles').select('activities').eq('user_id', user.id).single();
-        if (profileError) {
-          console.error('Error fetching user profile:', profileError);
-        }
+        // Fetch or initialize user profile
+        const userProfile = await ensureUserProfile(user.id, user.email);
 
         // Calculate CBT statistics
+        const validAttempts = (testAttempts || []).filter(attempt => (attempt.total_questions || 0) > 0);
         let avgScore = 0;
         let questionsAnswered = 0;
-        if (testAttempts && testAttempts.length > 0) {
-          questionsAnswered = testAttempts.reduce((total, attempt) => total + attempt.total_questions, 0);
-          const totalScorePercent = testAttempts.reduce((total, attempt) => {
+        if (validAttempts.length > 0) {
+          questionsAnswered = validAttempts.reduce((total, attempt) => total + attempt.total_questions, 0);
+          const totalScorePercent = validAttempts.reduce((total, attempt) => {
             return total + attempt.score / attempt.total_questions * 100;
           }, 0);
-          avgScore = Math.round(totalScorePercent / testAttempts.length);
+          avgScore = Math.round(totalScorePercent / validAttempts.length);
         }
 
         // Get blog activities
@@ -86,42 +82,40 @@ const DashboardPage = () => {
           article_title: string;
           timestamp: string;
         }[] = [];
-        if (userProfile?.activities) {
-          const activities = Array.isArray(userProfile.activities) ? userProfile.activities : [];
-          const blogReadActivities = activities.filter((activity: any) => activity.type === 'blog_read');
+        const activities = normalizeActivities(userProfile?.activities);
+        if (activities.length > 0) {
+          const blogReadActivities = activities.filter(activity => activity.type === 'blog_read');
           articlesRead = blogReadActivities.length;
 
           // Extract article information for reading history
-          articlesReadList = blogReadActivities.map((activity: any) => ({
-            article_id: activity.article_id,
-            article_title: activity.article_title || 'Untitled Article',
+          articlesReadList = blogReadActivities.map(activity => ({
+            article_id: String(activity.article_id || ''),
+            article_title: String(activity.article_title || 'Untitled Article'),
             timestamp: activity.timestamp
-          })).sort((a: any, b: any) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime());
-          commentsPosted = activities.filter((activity: any) => activity.type === 'blog_comment').length;
+          })).sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime());
+          commentsPosted = activities.filter(activity => activity.type === 'blog_comment').length;
         }
 
-        // Get marketplace activities
-        const {
-          count: purchaseCount,
-          error: purchaseError
-        } = await supabase.from('orders').select('id', {
-          count: 'exact'
-        }).eq('buyer_id', user.id);
+        // Get marketplace activities (orders + completed tutorial purchases)
+        const [{ count: orderCount, error: purchaseError }, { count: tutorialPurchaseCount }] = await Promise.all([
+          supabase.from('orders').select('id', { count: 'exact', head: true }).eq('buyer_id', user.id),
+          supabase.from('user_purchases').select('id', { count: 'exact', head: true }).eq('user_id', user.id).eq('status', 'completed')
+        ]);
         if (purchaseError) {
           console.error('Error fetching purchase count:', purchaseError);
         }
+        const purchaseCount = (orderCount || 0) + (tutorialPurchaseCount || 0);
 
         // Count bot activities if they exist
         let botConversations = 0;
         let botQueries = 0;
-        if (userProfile?.activities) {
-          const activities = Array.isArray(userProfile.activities) ? userProfile.activities : [];
-          botConversations = activities.filter((activity: any) => activity.type === 'bot_conversation').length;
-          botQueries = activities.filter((activity: any) => activity.type === 'bot_query').length;
+        if (activities.length > 0) {
+          botConversations = activities.filter(activity => activity.type === 'bot_conversation').length;
+          botQueries = activities.filter(activity => activity.type === 'bot_query').length;
         }
         setUserData({
           cbtStats: {
-            testsCompleted: testAttempts?.length || 0,
+            testsCompleted: validAttempts.length,
             avgScore,
             questionsAnswered
           },
@@ -198,12 +192,10 @@ const DashboardPage = () => {
   const getRecentActivities = async () => {
     if (!user) return [];
     try {
-      const {
-        data,
-        error
-      } = await supabase.from('user_profiles').select('activities').eq('user_id', user.id).single();
-      if (error || !data) return [];
-      const activities = Array.isArray(data.activities) ? data.activities : [];
+      const profile = await ensureUserProfile(user.id, user.email);
+      if (!profile) return [];
+      const activities = normalizeActivities(profile.activities)
+        .sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime());
       return activities.slice(0, 5);
     } catch (error) {
       console.error('Error getting recent activities:', error);
@@ -443,17 +435,14 @@ const RecentActivities = ({
 }: {
   userId: string;
 }) => {
-  const [activities, setActivities] = useState<any[]>([]);
+  const [activities, setActivities] = useState<UserActivityItem[]>([]);
   const [loading, setLoading] = useState(true);
   useEffect(() => {
     const fetchActivities = async () => {
       try {
-        const {
-          data,
-          error
-        } = await supabase.from('user_profiles').select('activities').eq('user_id', userId).single();
-        if (error) throw error;
-        const activityList = Array.isArray(data?.activities) ? data.activities : [];
+        const profile = await ensureUserProfile(userId);
+        const activityList = normalizeActivities(profile?.activities)
+          .sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime());
         setActivities(activityList.slice(0, 5));
       } catch (error) {
         console.error('Error fetching activities:', error);
@@ -470,7 +459,7 @@ const RecentActivities = ({
     return <p className="text-muted-foreground">No activities yet</p>;
   }
   return <ul className="space-y-2">
-      {activities.map((activity: any, index: number) => <li key={index} className="p-3 border rounded-md">
+      {activities.map((activity, index: number) => <li key={index} className="p-3 border rounded-md">
           <div className="flex justify-between">
             <span className="font-medium">{activity.description}</span>
             <span className="text-muted-foreground text-sm">

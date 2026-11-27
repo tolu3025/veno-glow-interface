@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { motion } from 'framer-motion';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
@@ -16,6 +16,9 @@ import StudentDocumentUpload from '@/components/cbt/StudentDocumentUpload';
 import { useIsMobile } from '@/hooks/use-mobile';
 import { OfflineLibraryService } from '@/services/offlineLibraryService';
 import { OfflineCourseTestService } from '@/services/offlineCourseTestService';
+import { useAuth } from '@/providers/AuthProvider';
+import { useStreak } from '@/providers/StreakProvider';
+import { recordCompletedTestToSupabase } from '@/utils/activityHelpers';
 
 interface CourseMaterial {
   id: string;
@@ -68,6 +71,9 @@ const CourseMaterialTest = () => {
   const navigate = useNavigate();
   const location = useLocation();
   const isMobile = useIsMobile();
+  const { user } = useAuth();
+  const { addQuizCompletion } = useStreak();
+  const testStartedAtRef = useRef<number>(Date.now());
   const [searchQuery, setSearchQuery] = useState('');
   const [courseCode, setCourseCode] = useState('');
   const [courseTitle, setCourseTitle] = useState('');
@@ -80,7 +86,7 @@ const CourseMaterialTest = () => {
   const [generatedQuestions, setGeneratedQuestions] = useState<GeneratedQuestions | null>(null);
   const [activeTab, setActiveTab] = useState('search');
   const [currentSection, setCurrentSection] = useState('A');
-  const [userAnswers, setUserAnswers] = useState<Record<string, any>>({});
+  const [userAnswers, setUserAnswers] = useState<Record<string, number | string>>({});
   const [showResults, setShowResults] = useState(false);
   
   // Document persistence state
@@ -265,6 +271,7 @@ const CourseMaterialTest = () => {
         preferAI: !forceOffline && isOnline(),
       });
 
+      testStartedAtRef.current = Date.now();
       setGeneratedQuestions({
         questions: '',
         question_type: offlineTest.question_type,
@@ -290,6 +297,7 @@ const CourseMaterialTest = () => {
   };
 
   const handleDocumentProcessed = (questions: GeneratedQuestions) => {
+    testStartedAtRef.current = Date.now();
     setGeneratedQuestions(questions);
     setActiveTab('questions');
   };
@@ -304,7 +312,7 @@ const CourseMaterialTest = () => {
     setLastUploadedFileName(null);
   };
 
-  const handleAnswerSelect = (questionId: string, answer: any) => {
+  const handleAnswerSelect = (questionId: string, answer: number | string) => {
     setUserAnswers(prev => ({ ...prev, [questionId]: answer }));
   };
 
@@ -318,10 +326,44 @@ const CourseMaterialTest = () => {
   };
 
   const handleSubmitTest = () => {
+    if (showResults) return;
     setShowResults(true);
     const score = calculateScore();
     const total = generatedQuestions?.sections.sectionA.length || 0;
     toast.success(`Test submitted! You scored ${score}/${total} in Section A`);
+
+    if (total > 0) {
+      const percentage = Math.round((score / total) * 100);
+      const elapsedSeconds = Math.max(1, Math.round((Date.now() - testStartedAtRef.current) / 1000));
+      const subjectLabel =
+        generatedQuestions?.course?.course_code ||
+        foundMaterial?.course_code ||
+        lastUploadedFileName ||
+        'Course Material';
+      const titleLabel =
+        generatedQuestions?.course?.course_name ||
+        foundMaterial?.course_name ||
+        lastUploadedFileName ||
+        'Course Material Test';
+
+      if (user) {
+        addQuizCompletion(`course-material-${subjectLabel}`, percentage);
+      }
+
+      if (isOnline()) {
+        void recordCompletedTestToSupabase({
+          testId: null,
+          userId: user?.id || null,
+          participantName: user?.user_metadata?.full_name || user?.email?.split('@')[0] || 'Student',
+          participantEmail: user?.email || 'anonymous@test.com',
+          subject: subjectLabel,
+          testTitle: titleLabel,
+          score,
+          totalQuestions: total,
+          timeTakenSeconds: elapsedSeconds,
+        });
+      }
+    }
   };
 
   const handleRegenerateTest = () => {
@@ -678,9 +720,9 @@ const CourseMaterialTest = () => {
 // MCQ Section Component
 const MCQSection: React.FC<{
   questions: GeneratedQuestions['sections']['sectionA'];
-  userAnswers: Record<string, any>;
+  userAnswers: Record<string, number | string>;
   showResults: boolean;
-  onAnswer: (id: string, answer: any) => void;
+  onAnswer: (id: string, answer: number) => void;
 }> = ({ questions, userAnswers, showResults, onAnswer }) => (
   <Card>
     <CardHeader className="pb-3 sm:pb-6">
@@ -729,9 +771,9 @@ const MCQSection: React.FC<{
 // Short Answer Section Component
 const ShortAnswerSection: React.FC<{
   questions: GeneratedQuestions['sections']['sectionB'];
-  userAnswers: Record<string, any>;
+  userAnswers: Record<string, number | string>;
   showResults: boolean;
-  onAnswer: (id: string, answer: any) => void;
+  onAnswer: (id: string, answer: string) => void;
 }> = ({ questions, userAnswers, showResults, onAnswer }) => (
   <Card>
     <CardHeader className="pb-3 sm:pb-6">
@@ -766,9 +808,9 @@ const ShortAnswerSection: React.FC<{
 // Essay Section Component
 const EssaySection: React.FC<{
   questions: GeneratedQuestions['sections']['sectionC'];
-  userAnswers: Record<string, any>;
+  userAnswers: Record<string, number | string>;
   showResults: boolean;
-  onAnswer: (id: string, answer: any) => void;
+  onAnswer: (id: string, answer: string) => void;
 }> = ({ questions, userAnswers, showResults, onAnswer }) => (
   <Card>
     <CardHeader className="pb-3 sm:pb-6">

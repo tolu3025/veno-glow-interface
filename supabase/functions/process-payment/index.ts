@@ -49,7 +49,7 @@ serve(async (req) => {
       });
     }
 
-    const flutterwaveSecretKey = Deno.env.get('FLUTTERWAVE_SECRET_KEY');
+    const flutterwaveSecretKey = Deno.env.get('FLUTTERWAVE_SECRET_KEY')?.trim();
     const supabaseUrl = Deno.env.get('SUPABASE_URL');
     const supabaseServiceKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY');
 

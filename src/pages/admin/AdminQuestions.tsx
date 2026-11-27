@@ -59,6 +59,7 @@ const AdminQuestions = () => {
 
   // Filters
   const [filterSubject, setFilterSubject] = useState('all');
+  const [filterTopic, setFilterTopic] = useState('all');
   const [filterDifficulty, setFilterDifficulty] = useState('all');
   
   // Pagination
@@ -402,8 +403,18 @@ const AdminQuestions = () => {
     }
   };
 
+  const availableTopics = Array.from(
+    new Set(
+      questions
+        .filter(q => filterSubject === 'all' || q.subject === filterSubject)
+        .map(q => q.topic?.trim())
+        .filter((t): t is string => Boolean(t))
+    )
+  ).sort();
+
   const filteredQuestions = questions.filter(q => {
     if (filterSubject !== 'all' && q.subject !== filterSubject) return false;
+    if (filterTopic !== 'all' && (q.topic?.trim() || '') !== filterTopic) return false;
     if (filterDifficulty !== 'all' && q.difficulty !== filterDifficulty) return false;
     return true;
   });
@@ -418,7 +429,7 @@ const AdminQuestions = () => {
   // Reset to page 1 when filters change
   useEffect(() => {
     setCurrentPage(1);
-  }, [filterSubject, filterDifficulty]);
+  }, [filterSubject, filterTopic, filterDifficulty]);
 
   if (loading) {
     return <div className="flex justify-center items-center h-64">Loading questions...</div>;
@@ -567,8 +578,8 @@ const AdminQuestions = () => {
       </div>
 
       {/* Filters and Subject Management */}
-      <div className="flex gap-4 items-center">
-        <Select value={filterSubject} onValueChange={setFilterSubject}>
+      <div className="flex flex-wrap gap-4 items-center">
+        <Select value={filterSubject} onValueChange={(val) => { setFilterSubject(val); setFilterTopic('all'); }}>
           <SelectTrigger className="w-48">
             <SelectValue placeholder="Filter by subject" />
           </SelectTrigger>
@@ -576,6 +587,18 @@ const AdminQuestions = () => {
             <SelectItem value="all">All subjects</SelectItem>
             {subjects.map(subject => (
               <SelectItem key={subject} value={subject}>{subject}</SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+
+        <Select value={filterTopic} onValueChange={setFilterTopic}>
+          <SelectTrigger className="w-48">
+            <SelectValue placeholder="Filter by topic" />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="all">All topics</SelectItem>
+            {availableTopics.map(topic => (
+              <SelectItem key={topic} value={topic}>{topic}</SelectItem>
             ))}
           </SelectContent>
         </Select>

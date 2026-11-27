@@ -1,6 +1,7 @@
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { supabase } from '@/integrations/supabase/client';
+import { useAuth } from '@/providers/AuthProvider';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
 import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, PieChart, Pie, Cell, LineChart, Line } from 'recharts';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
@@ -34,11 +35,158 @@ type TopTest = {
 const COLORS = ['#8884d8', '#82ca9d', '#ffc658', '#ff7300', '#0088fe'];
 
 const AnalyticsPage = () => {
+  const { user } = useAuth();
   const [topTests, setTopTests] = useState<TopTest[]>([]);
   const [userTestAttempts, setUserTestAttempts] = useState<TestAttempt[]>([]);
   const [subjectDistribution, setSubjectDistribution] = useState<{ name: string, value: number }[]>([]);
   const [activeTab, setActiveTab] = useState('overview');
   const [isLoading, setIsLoading] = useState(true);
+
+  const fetchTopTests = useCallback(async () => {
+    try {
+      // Fetch top tests using the RPC function
+      const { data: topTestsData, error: topTestsError } = await supabase
+        .rpc('get_top_tests', { limit_count: 5 });
+      
+      if (topTestsError) {
+        console.error('Error fetching top tests:', topTestsError);
+        return;
+      }
+      
+      // Now fetch titles for these tests (filtering out null test_id rows)
+      if (topTestsData) {
+        const validTopTests = topTestsData.filter(test => Boolean(test.test_id));
+        const testIds = validTopTests.map(test => test.test_id);
+        let testTitles: Array<{ id: string; title: string }> = [];
+
+        if (testIds.length > 0) {
+          const { data, error: testTitlesError } = await supabase
+            .from('user_tests')
+            .select('id, title')
+            .in('id', testIds);
+
+          if (testTitlesError) {
+            console.error('Error fetching test titles:', testTitlesError);
+          } else if (data) {
+            testTitles = data;
+          }
+        }
+        
+        // Combine the data
+        const enrichedTopTests = validTopTests.map(test => {
+          const matchingTest = testTitles.find(t => t.id === test.test_id);
+          return {
+            test_id: test.test_id,
+            count: test.count,
+            title: matchingTest?.title || 'Unnamed Test'
+          };
+        });
+        
+        setTopTests(enrichedTopTests);
+      }
+    } catch (error) {
+      console.error('Error in top tests workflow:', error);
+    }
+  }, []);
+
+  const fetchUserTestAttempts = useCallback(async () => {
+    try {
+      if (!user) {
+        setUserTestAttempts([]);
+        return;
+      }
+
+      const { data, error } = await supabase
+        .from('test_attempts')
+        .select(`
+          id, 
+          score, 
+          total_questions, 
+          time_taken, 
+          completed_at, 
+          test_id,
+          user_id,
+          subject,
+          user_tests(title, subject)
+        `)
+        .eq('user_id', user.id)
+        .order('completed_at', { ascending: false })
+        .limit(50);
+      
+      if (error) {
+        console.error('Error fetching test attempts:', error);
+        return;
+      }
+      
+      if (data) {
+        // Transform data to match TestAttempt type
+        const transformedData: TestAttempt[] = data
+          .filter(attempt => (attempt.total_questions || 0) > 0)
+          .map(attempt => {
+            const subjectLabel = attempt.subject || attempt.user_tests?.subject || 'General';
+            const titleLabel =
+              attempt.user_tests?.title ||
+              (attempt.subject ? `${attempt.subject} Practice` : 'Practice Test');
+            return {
+              id: attempt.id,
+              score: attempt.score,
+              total_questions: attempt.total_questions,
+              time_taken: attempt.time_taken || 0,
+              completed_at: attempt.completed_at || new Date().toISOString(),
+              test_id: attempt.test_id || '',
+              user_id: attempt.user_id,
+              subject: subjectLabel,
+              title: titleLabel
+            };
+          });
+        
+        setUserTestAttempts(transformedData);
+      }
+    } catch (error) {
+      console.error('Error in test attempts workflow:', error);
+    }
+  }, [user]);
+  
+  const fetchSubjectDistribution = useCallback(async () => {
+    try {
+      if (!user) {
+        setSubjectDistribution([]);
+        return;
+      }
+
+      const { data, error } = await supabase
+        .from('test_attempts')
+        .select(`
+          subject,
+          user_tests(subject)
+        `)
+        .eq('user_id', user.id);
+      
+      if (error) {
+        console.error('Error fetching subject distribution:', error);
+        return;
+      }
+      
+      if (data) {
+        // Count subjects
+        const subjectCounts: Record<string, number> = {};
+        data.forEach(attempt => {
+          const subject = attempt.subject || attempt.user_tests?.subject || 'General';
+          subjectCounts[subject] = (subjectCounts[subject] || 0) + 1;
+        });
+        
+        // Convert to array format for chart
+        const subjectData = Object.entries(subjectCounts).map(([name, value]) => ({
+          name,
+          value
+        }));
+        
+        setSubjectDistribution(subjectData);
+      }
+    } catch (error) {
+      console.error('Error in subject distribution workflow:', error);
+    }
+  }, [user]);
 
   // Setup realtime subscription
   useEffect(() => {
@@ -73,125 +221,7 @@ const AnalyticsPage = () => {
     return () => {
       supabase.removeChannel(channel);
     };
-  }, []);
-
-  const fetchTopTests = async () => {
-    try {
-      // Fetch top tests using the RPC function
-      const { data: topTestsData, error: topTestsError } = await supabase
-        .rpc('get_top_tests', { limit_count: 5 });
-      
-      if (topTestsError) {
-        console.error('Error fetching top tests:', topTestsError);
-        return;
-      }
-      
-      // Now fetch titles for these tests
-      if (topTestsData) {
-        const testIds = topTestsData.map(test => test.test_id);
-        
-        const { data: testTitles, error: testTitlesError } = await supabase
-          .from('user_tests')
-          .select('id, title')
-          .in('id', testIds);
-          
-        if (testTitlesError) {
-          console.error('Error fetching test titles:', testTitlesError);
-        }
-        
-        // Combine the data
-        const enrichedTopTests = topTestsData.map(test => {
-          const matchingTest = testTitles?.find(t => t.id === test.test_id);
-          return {
-            test_id: test.test_id,
-            count: test.count,
-            title: matchingTest?.title || 'Unnamed Test'
-          };
-        });
-        
-        setTopTests(enrichedTopTests);
-      }
-    } catch (error) {
-      console.error('Error in top tests workflow:', error);
-    }
-  };
-
-  const fetchUserTestAttempts = async () => {
-    try {
-      const { data, error } = await supabase
-        .from('test_attempts')
-        .select(`
-          id, 
-          score, 
-          total_questions, 
-          time_taken, 
-          completed_at, 
-          test_id,
-          user_id,
-          user_tests(title, subject)
-        `)
-        .order('completed_at', { ascending: false })
-        .limit(10);
-      
-      if (error) {
-        console.error('Error fetching test attempts:', error);
-        return;
-      }
-      
-      if (data) {
-        // Transform data to match TestAttempt type
-        const transformedData: TestAttempt[] = data.map(attempt => ({
-          id: attempt.id,
-          score: attempt.score,
-          total_questions: attempt.total_questions,
-          time_taken: attempt.time_taken,
-          completed_at: attempt.completed_at,
-          test_id: attempt.test_id,
-          user_id: attempt.user_id,
-          subject: attempt.user_tests?.subject || 'Unknown',
-          title: attempt.user_tests?.title || 'Unnamed Test'
-        }));
-        
-        setUserTestAttempts(transformedData);
-      }
-    } catch (error) {
-      console.error('Error in test attempts workflow:', error);
-    }
-  };
-  
-  const fetchSubjectDistribution = async () => {
-    try {
-      const { data, error } = await supabase
-        .from('test_attempts')
-        .select(`
-          user_tests(subject)
-        `);
-      
-      if (error) {
-        console.error('Error fetching subject distribution:', error);
-        return;
-      }
-      
-      if (data) {
-        // Count subjects
-        const subjectCounts: Record<string, number> = {};
-        data.forEach(attempt => {
-          const subject = attempt.user_tests?.subject || 'Unknown';
-          subjectCounts[subject] = (subjectCounts[subject] || 0) + 1;
-        });
-        
-        // Convert to array format for chart
-        const subjectData = Object.entries(subjectCounts).map(([name, value]) => ({
-          name,
-          value
-        }));
-        
-        setSubjectDistribution(subjectData);
-      }
-    } catch (error) {
-      console.error('Error in subject distribution workflow:', error);
-    }
-  };
+  }, [fetchTopTests, fetchUserTestAttempts, fetchSubjectDistribution]);
 
   // Calculate average score
   const averageScore = userTestAttempts.length > 0 

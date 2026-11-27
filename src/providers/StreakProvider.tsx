@@ -1,8 +1,11 @@
-
-import React, { createContext, useContext, useState, useEffect } from "react";
+import React, { createContext, useContext, useState, useEffect, useRef, useCallback } from "react";
 import { toast } from "sonner";
 import { useAuth } from "./AuthProvider";
-import { supabase } from "@/integrations/supabase/client";
+import {
+  appendActivityAndUpdatePoints,
+  ensureUserProfile,
+  syncUserPointsMinimum,
+} from "@/utils/activityHelpers";
 
 interface StreakState {
   currentStreak: number;
@@ -19,7 +22,7 @@ interface StreakContextType {
   streak: StreakState;
   addPageVisit: (page: string) => void;
   addVideoWatch: (videoId: string, points?: number) => void;
-  addQuizCompletion: (quizId: string, score: number) => void; // New method
+  addQuizCompletion: (quizId: string, score: number) => void;
   getStreakMessage: () => string;
   isCourseUnlocked: (courseId: string) => boolean;
 }
@@ -46,49 +49,99 @@ const CERTIFICATION_COURSES = {
 
 const StreakContext = createContext<StreakContextType | undefined>(undefined);
 
+// Check if the lastActivity date is the day before today
+function isConsecutiveDay(lastActivityDate: string | null): boolean {
+  if (!lastActivityDate) return false;
+
+  const today = new Date();
+  const lastDate = new Date(lastActivityDate);
+  const yesterday = new Date(today);
+  yesterday.setDate(yesterday.getDate() - 1);
+
+  return (
+    lastDate.getDate() === yesterday.getDate() &&
+    lastDate.getMonth() === yesterday.getMonth() &&
+    lastDate.getFullYear() === yesterday.getFullYear()
+  );
+}
+
 export function StreakProvider({ children }: { children: React.ReactNode }) {
   const { user } = useAuth();
-  const [streak, setStreak] = useState<StreakState>(() => {
-    // Initialize with default state
-    return DEFAULT_STREAK_STATE;
-  });
+  const [streak, setStreak] = useState<StreakState>(DEFAULT_STREAK_STATE);
+  const streakRef = useRef<StreakState>(DEFAULT_STREAK_STATE);
 
-  // Load streak data from localStorage when component mounts and user is authenticated
+  const updateStreakState = useCallback((updater: (prev: StreakState) => StreakState) => {
+    setStreak((prev) => {
+      const next = updater(prev);
+      streakRef.current = next;
+      return next;
+    });
+  }, []);
+
+  // Load streak data from localStorage AND reconcile with Supabase user_profiles when user authenticates
   useEffect(() => {
     if (!user) {
+      streakRef.current = DEFAULT_STREAK_STATE;
       setStreak(DEFAULT_STREAK_STATE);
       return;
     }
-    
+
     const userId = user.id;
-    const savedStreakKey = `veno-streak-${userId}`; // User-specific storage key
-    
+    const savedStreakKey = `veno-streak-${userId}`;
+    let parsedLocal: StreakState = DEFAULT_STREAK_STATE;
+
     const savedStreak = localStorage.getItem(savedStreakKey);
     if (savedStreak) {
       try {
         const parsed = JSON.parse(savedStreak);
-        setStreak({
-          ...parsed,
+        parsedLocal = {
+          currentStreak: Number(parsed.currentStreak) || 0,
+          lastActivity: parsed.lastActivity || null,
+          points: Number(parsed.points) || 0,
           visitedPages: new Set(parsed.visitedPages || []),
           watchedVideos: new Set(parsed.watchedVideos || []),
           unlockedCourses: new Set(parsed.unlockedCourses || ["intro-course"]),
-          inactiveDays: parsed.inactiveDays || [],
+          inactiveDays: Array.isArray(parsed.inactiveDays) ? parsed.inactiveDays : [],
           completedQuizzes: new Set(parsed.completedQuizzes || []),
-        });
+        };
       } catch (error) {
         console.error("Error parsing saved streak data:", error);
-        setStreak(DEFAULT_STREAK_STATE);
+        parsedLocal = DEFAULT_STREAK_STATE;
       }
     }
-  }, [user]);
+
+    streakRef.current = parsedLocal;
+    setStreak(parsedLocal);
+
+    let cancelled = false;
+    (async () => {
+      const profile = await ensureUserProfile(userId, user.email);
+      if (cancelled || !profile) return;
+
+      const dbPoints = profile.points || 0;
+      if (parsedLocal.points > dbPoints) {
+        await syncUserPointsMinimum(userId, parsedLocal.points, user.email);
+      } else if (dbPoints > parsedLocal.points) {
+        updateStreakState((prev) => ({
+          ...prev,
+          points: Math.max(prev.points, dbPoints),
+        }));
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [user, updateStreakState]);
 
   // Save streak to localStorage whenever it changes and user is authenticated
   useEffect(() => {
     if (!user) return;
-    
+    streakRef.current = streak;
+
     const userId = user.id;
-    const savedStreakKey = `veno-streak-${userId}`; // User-specific storage key
-    
+    const savedStreakKey = `veno-streak-${userId}`;
+
     try {
       const serializedStreak = {
         ...streak,
@@ -97,7 +150,7 @@ export function StreakProvider({ children }: { children: React.ReactNode }) {
         unlockedCourses: Array.from(streak.unlockedCourses),
         completedQuizzes: Array.from(streak.completedQuizzes),
       };
-      
+
       localStorage.setItem(savedStreakKey, JSON.stringify(serializedStreak));
     } catch (error) {
       console.error("Error saving streak data:", error);
@@ -107,215 +160,225 @@ export function StreakProvider({ children }: { children: React.ReactNode }) {
   // Check if user is active today - runs on mount and when user changes
   useEffect(() => {
     if (!user) return;
-    
+
     const userId = user.id;
     const sessionKey = `veno-streak-checked-${userId}`;
-    
-    // Only check once per session to prevent toast spam on refresh
+
     if (sessionStorage.getItem(sessionKey)) {
       return;
     }
-    
+
     const checkDailyStreak = () => {
-      const today = new Date().toISOString().split('T')[0];
+      const today = new Date().toISOString().split("T")[0];
       const savedStreakKey = `veno-streak-${userId}`;
       const savedStreak = localStorage.getItem(savedStreakKey);
-      
+
       if (savedStreak) {
-        const parsed = JSON.parse(savedStreak);
-        const lastActivity = parsed.lastActivity;
-        
-        // If already active today, no toast needed
-        if (lastActivity === today) {
-          sessionStorage.setItem(sessionKey, 'true');
-          return;
-        }
-        
-        if (isConsecutiveDay(lastActivity)) {
-          // Consecutive day - increment streak
-          setStreak(prev => {
-            const newStreak = prev.currentStreak + 1;
-            toast.success(`🔥 Day ${newStreak} streak! Keep it up!`);
-            return {
-              ...prev,
-              currentStreak: newStreak,
-              lastActivity: today,
-            };
-          });
-        } else if (lastActivity) {
-          // User broke their streak - RESET streak counter only, keep points
-          const newInactiveDays = [...parsed.inactiveDays || []];
-          if (!newInactiveDays.includes(lastActivity)) {
-            newInactiveDays.push(lastActivity);
+        try {
+          const parsed = JSON.parse(savedStreak);
+          const lastActivity = parsed.lastActivity;
+
+          if (lastActivity === today) {
+            sessionStorage.setItem(sessionKey, "true");
+            return;
           }
-          
-          setStreak(prev => ({
+
+          if (isConsecutiveDay(lastActivity)) {
+            const newStreak = (Number(parsed.currentStreak) || 0) + 1;
+            updateStreakState((prev) => ({
+              ...prev,
+              currentStreak: prev.currentStreak + 1,
+              lastActivity: today,
+            }));
+            toast.success(`🔥 Day ${newStreak} streak! Keep it up!`);
+          } else if (lastActivity) {
+            const existingInactive: string[] = Array.isArray(parsed.inactiveDays) ? parsed.inactiveDays : [];
+            const newInactiveDays = existingInactive.includes(lastActivity)
+              ? existingInactive
+              : [...existingInactive, lastActivity];
+
+            updateStreakState((prev) => ({
+              ...prev,
+              currentStreak: 1,
+              lastActivity: today,
+              inactiveDays: newInactiveDays,
+            }));
+            toast.info("Your streak was reset, but your points are safe! Start a new streak today!");
+          } else {
+            updateStreakState((prev) => ({
+              ...prev,
+              currentStreak: 1,
+              lastActivity: today,
+            }));
+            toast.success("🎉 You've started your first streak! Welcome to Veno!");
+          }
+        } catch {
+          updateStreakState((prev) => ({
             ...prev,
             currentStreak: 1,
             lastActivity: today,
-            inactiveDays: newInactiveDays,
           }));
-          toast.info("Your streak was reset, but your points are safe! Start a new streak today!");
-        } else {
-          // First time user
-          setStreak(prev => ({
-            ...prev,
-            currentStreak: 1,
-            lastActivity: today,
-          }));
-          toast.success("🎉 You've started your first streak! Welcome to Veno!");
         }
       } else {
-        // No saved data - first time
-        setStreak(prev => ({
+        updateStreakState((prev) => ({
           ...prev,
           currentStreak: 1,
           lastActivity: today,
         }));
         toast.success("🎉 You've started your first streak! Welcome to Veno!");
       }
-      
-      // Mark as checked for this session
-      sessionStorage.setItem(sessionKey, 'true');
+
+      sessionStorage.setItem(sessionKey, "true");
     };
-    
+
     checkDailyStreak();
-  }, [user]);
+  }, [user, updateStreakState]);
 
   // Check for course unlocks when points change
   useEffect(() => {
     if (!user) return;
-    
-    // Check each certification course to see if it can be unlocked
+
     Object.entries(CERTIFICATION_COURSES).forEach(([courseId, courseInfo]) => {
-      if (
-        streak.points >= courseInfo.requiredPoints && 
-        !streak.unlockedCourses.has(courseId)
-      ) {
-        // Unlock this course!
-        setStreak(prev => {
+      if (streak.points >= courseInfo.requiredPoints && !streak.unlockedCourses.has(courseId)) {
+        updateStreakState((prev) => {
           const newUnlockedCourses = new Set(prev.unlockedCourses);
           newUnlockedCourses.add(courseId);
-          
-          toast.success(
-            <div className="flex flex-col gap-1">
-              <p className="font-bold">🎓 New Course Unlocked!</p>
-              <p>{courseInfo.name} is now available</p>
-              <p className="text-xs text-muted-foreground">Earned with {courseInfo.requiredPoints} streak points</p>
-            </div>
-          );
-          
           return {
             ...prev,
-            unlockedCourses: newUnlockedCourses
+            unlockedCourses: newUnlockedCourses,
           };
         });
+
+        toast.success(
+          <div className="flex flex-col gap-1">
+            <p className="font-bold">🎓 New Course Unlocked!</p>
+            <p>{courseInfo.name} is now available</p>
+            <p className="text-xs text-muted-foreground">Earned with {courseInfo.requiredPoints} streak points</p>
+          </div>
+        );
       }
     });
-  }, [streak.points, user]);
+  }, [streak.points, streak.unlockedCourses, user, updateStreakState]);
 
-  // Check if the lastActivity date is the day before today
-  const isConsecutiveDay = (lastActivityDate: string | null): boolean => {
-    if (!lastActivityDate) return false;
-    
-    const today = new Date();
-    const lastDate = new Date(lastActivityDate);
-    const yesterday = new Date(today);
-    yesterday.setDate(yesterday.getDate() - 1);
-    
-    return lastDate.getDate() === yesterday.getDate() &&
-           lastDate.getMonth() === yesterday.getMonth() &&
-           lastDate.getFullYear() === yesterday.getFullYear();
-  };
+  const addPageVisit = useCallback(
+    (page: string) => {
+      if (!user || streakRef.current.visitedPages.has(page)) return;
 
-  const addPageVisit = (page: string) => {
-    if (!user || streak.visitedPages.has(page)) return;
-    
-    setStreak(prev => {
-      const newPoints = prev.points + 1;
-      const newVisitedPages = new Set(prev.visitedPages);
-      newVisitedPages.add(page);
-      
-      if (newVisitedPages.size % 5 === 0) {
-        toast.success(`🎯 You've explored ${newVisitedPages.size} pages! +5 bonus points!`);
+      const nextVisitedCount = streakRef.current.visitedPages.size + 1;
+      const isMilestone = nextVisitedCount % 5 === 0;
+      const pointsDelta = isMilestone ? 6 : 1;
+
+      updateStreakState((prev) => {
+        if (prev.visitedPages.has(page)) return prev;
+        const newVisitedPages = new Set(prev.visitedPages);
+        newVisitedPages.add(page);
         return {
           ...prev,
-          points: newPoints + 5,
+          points: prev.points + pointsDelta,
           visitedPages: newVisitedPages,
         };
-      }
-      
-      return {
-        ...prev,
-        points: newPoints,
-        visitedPages: newVisitedPages,
-      };
-    });
-  };
+      });
 
-  const addVideoWatch = (videoId: string, points = 10) => {
-    if (!user || streak.watchedVideos.has(videoId)) return;
-    
-    setStreak(prev => {
-      const newWatchedVideos = new Set(prev.watchedVideos);
-      newWatchedVideos.add(videoId);
-      
+      if (isMilestone) {
+        toast.success(`🎯 You've explored ${nextVisitedCount} pages! +5 bonus points!`);
+      }
+
+      void appendActivityAndUpdatePoints(
+        user.id,
+        isMilestone
+          ? {
+              type: "page_milestone",
+              description: `Explored ${nextVisitedCount} learning sections (+${pointsDelta} pts)`,
+              points: pointsDelta,
+            }
+          : null,
+        pointsDelta,
+        user.email
+      );
+    },
+    [user, updateStreakState]
+  );
+
+  const addVideoWatch = useCallback(
+    (videoId: string, points = 10) => {
+      if (!user || streakRef.current.watchedVideos.has(videoId)) return;
+
+      updateStreakState((prev) => {
+        if (prev.watchedVideos.has(videoId)) return prev;
+        const newWatchedVideos = new Set(prev.watchedVideos);
+        newWatchedVideos.add(videoId);
+        return {
+          ...prev,
+          points: prev.points + points,
+          watchedVideos: newWatchedVideos,
+        };
+      });
+
       toast.success(`🎓 +${points} points for watching a tutorial!`);
-      
-      return {
-        ...prev,
-        points: prev.points + points,
-        watchedVideos: newWatchedVideos,
-      };
-    });
-  };
 
-  const addQuizCompletion = (quizId: string, score: number) => {
-    if (!user) return;
-    
-    const today = new Date().toISOString().split('T')[0];
-    
-    setStreak(prev => {
-      // Check if already completed this quiz today
+      void appendActivityAndUpdatePoints(
+        user.id,
+        {
+          type: "video_watched",
+          description: `Watched tutorial video (+${points} pts)`,
+          points,
+        },
+        points,
+        user.email
+      );
+    },
+    [user, updateStreakState]
+  );
+
+  const addQuizCompletion = useCallback(
+    (quizId: string, score: number) => {
+      if (!user) return;
+
+      const today = new Date().toISOString().split("T")[0];
       const quizKey = `${quizId}-${today}`;
-      if (prev.completedQuizzes.has(quizKey)) return prev;
-      
-      const newCompletedQuizzes = new Set(prev.completedQuizzes);
-      newCompletedQuizzes.add(quizKey);
-      
-      // Award points based on score
-      let pointsEarned = 5; // Base points for completing
-      if (score >= 80) pointsEarned += 10; // Bonus for high score
-      else if (score >= 60) pointsEarned += 5; // Bonus for good score
-      
-      const newPoints = prev.points + pointsEarned;
-      
-      // Update streak if this is a new day
-      let newStreak = prev.currentStreak;
-      let newLastActivity = prev.lastActivity;
-      
-      if (prev.lastActivity !== today) {
-        if (isConsecutiveDay(prev.lastActivity)) {
-          newStreak = prev.currentStreak + 1;
-          toast.success(`🔥 Day ${newStreak} streak! Quiz completed!`);
-        } else if (!prev.lastActivity) {
+      if (streakRef.current.completedQuizzes.has(quizKey)) return;
+
+      let pointsEarned = 5;
+      if (score >= 80) pointsEarned += 10;
+      else if (score >= 60) pointsEarned += 5;
+
+      const prevState = streakRef.current;
+      let newStreak = prevState.currentStreak;
+      let streakNotice: string | null = null;
+
+      if (prevState.lastActivity !== today) {
+        if (isConsecutiveDay(prevState.lastActivity)) {
+          newStreak = prevState.currentStreak + 1;
+          streakNotice = `🔥 Day ${newStreak} streak! Quiz completed!`;
+        } else if (!prevState.lastActivity) {
           newStreak = 1;
-          toast.success("🎉 First quiz streak started!");
+          streakNotice = "🎉 First quiz streak started!";
         }
-        newLastActivity = today;
       }
-      
+
+      updateStreakState((prev) => {
+        if (prev.completedQuizzes.has(quizKey)) return prev;
+        const newCompletedQuizzes = new Set(prev.completedQuizzes);
+        newCompletedQuizzes.add(quizKey);
+        return {
+          ...prev,
+          currentStreak: prev.lastActivity !== today ? newStreak : prev.currentStreak,
+          lastActivity: today,
+          points: prev.points + pointsEarned,
+          completedQuizzes: newCompletedQuizzes,
+        };
+      });
+
+      if (streakNotice) {
+        toast.success(streakNotice);
+      }
       toast.success(`🎯 +${pointsEarned} streak points! Score: ${score}%`);
-      
-      return {
-        ...prev,
-        currentStreak: newStreak,
-        lastActivity: newLastActivity,
-        points: newPoints,
-        completedQuizzes: newCompletedQuizzes,
-      };
-    });
-  };
+
+      // Persist the earned points delta to user_profiles (test_attempts & test_completed activity are saved by test hooks)
+      void appendActivityAndUpdatePoints(user.id, null, pointsEarned, user.email);
+    },
+    [user, updateStreakState]
+  );
 
   const getStreakMessage = (): string => {
     if (streak.currentStreak >= 30) {
@@ -337,14 +400,14 @@ export function StreakProvider({ children }: { children: React.ReactNode }) {
   };
 
   return (
-    <StreakContext.Provider 
-      value={{ 
-        streak, 
-        addPageVisit, 
+    <StreakContext.Provider
+      value={{
+        streak,
+        addPageVisit,
         addVideoWatch,
         addQuizCompletion,
         getStreakMessage,
-        isCourseUnlocked
+        isCourseUnlocked,
       }}
     >
       {children}
