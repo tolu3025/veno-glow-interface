@@ -134,20 +134,27 @@ serve(async (req) => {
       }
     };
 
+    const cleanEmail = String(userEmail).trim();
+    const cleanName = String(userName || cleanEmail.split('@')[0] || 'Veno Student').trim();
+    const cleanCurrency = String(authoritativeCurrency || 'NGN').trim().toUpperCase();
+    const cleanAmount = Number(authoritativeAmount.toFixed(2));
+    const isPublicHttpsFrontend =
+      resolvedFrontendUrl.startsWith('https://') && !resolvedFrontendUrl.includes('localhost');
+
     const payload = {
       tx_ref: txRef,
-      amount: authoritativeAmount,
-      currency: authoritativeCurrency,
+      amount: cleanAmount,
+      currency: cleanCurrency,
       redirect_url: callbackUrl.toString(),
-      payment_options: "card,banktransfer,ussd,mobilemoney",
+      payment_options: cleanCurrency === 'NGN' ? 'card,banktransfer,ussd' : 'card,mobilemoney,banktransfer',
       customer: {
-        email: userEmail,
-        name: userName || userEmail.split('@')[0],
+        email: cleanEmail,
+        name: cleanName,
       },
       customizations: {
         title: `Veno CBT - ${getFeatureTitle(resolvedFeatureType)}`,
         description: `Monthly subscription for ${getFeatureTitle(resolvedFeatureType)}`,
-        logo: `${resolvedFrontendUrl}/veno-logo.png`,
+        ...(isPublicHttpsFrontend ? { logo: `${resolvedFrontendUrl}/veno-logo.png` } : {}),
       },
       meta: {
         payment_id: paymentId,
@@ -158,8 +165,9 @@ serve(async (req) => {
 
     console.log('Initiating Flutterwave payment:', {
       txRef,
-      amount: authoritativeAmount,
-      currency: authoritativeCurrency,
+      amount: cleanAmount,
+      currency: cleanCurrency,
+      hasEmail: Boolean(cleanEmail),
       redirectUrl: callbackUrl.toString(),
     });
 
@@ -185,8 +193,21 @@ serve(async (req) => {
       });
     }
 
-    console.error('Flutterwave payment initiation failed:', data);
-    throw new Error(data.message || 'Failed to initiate payment with Flutterwave');
+    console.error('Flutterwave payment initiation failed:', JSON.stringify(data));
+    const detail =
+      data?.data?.message ||
+      (Array.isArray(data?.errors) ? data.errors.map((e: { message?: string }) => e.message).filter(Boolean).join(', ') : '') ||
+      data?.message ||
+      'Failed to initiate payment with Flutterwave';
+
+    return new Response(JSON.stringify({
+      success: false,
+      error: detail,
+      flutterwaveStatus: data?.status || response.status,
+    }), {
+      status: 400,
+      headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+    });
   } catch (error) {
     console.error('Error in flutterwave-payment function:', error);
     return new Response(JSON.stringify({

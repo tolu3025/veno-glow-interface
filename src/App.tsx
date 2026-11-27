@@ -87,6 +87,7 @@ import AdminQuestions from "./pages/admin/AdminQuestions";
 import AdminPastQuestions from "./pages/admin/AdminPastQuestions";
 
 import AdminUserManagement from "./pages/admin/AdminUserManagement";
+import AdminDataRequests from "./pages/admin/AdminDataRequests";
 import AssignAdmin from "./pages/admin/AssignAdmin";
 
 // Create a new QueryClient instance but make sure it's outside of the component
@@ -229,6 +230,7 @@ const AppRoutes = () => {
           <Route path="questions" element={<AdminQuestions />} />
           <Route path="past-questions" element={<AdminPastQuestions />} />
           <Route path="course-materials" element={<AdminCourseMaterials />} />
+          <Route path="data-requests" element={<AdminDataRequests />} />
           <Route path="assign-admin" element={<AssignAdmin />} />
         </Route>
         

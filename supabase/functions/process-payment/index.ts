@@ -115,20 +115,23 @@ serve(async (req) => {
     if (purchaseId) callbackUrl.searchParams.set('purchase_id', purchaseId);
     callbackUrl.searchParams.set('frontend_url', resolvedFrontendUrl);
 
+    const isPublicHttpsFrontend =
+      resolvedFrontendUrl.startsWith('https://') && !resolvedFrontendUrl.includes('localhost');
+
     const payload = {
       tx_ref: txRef,
-      amount: totalAmount,
+      amount: Number(totalAmount.toFixed(2)),
       currency: 'NGN',
       redirect_url: callbackUrl.toString(),
-      payment_options: 'card,banktransfer,ussd,mobilemoney',
+      payment_options: 'card,banktransfer,ussd',
       customer: {
-        email: buyerEmail,
-        name: buyerName || buyerEmail.split('@')[0],
+        email: String(buyerEmail).trim(),
+        name: String(buyerName || String(buyerEmail).split('@')[0] || 'Veno Student').trim(),
       },
       customizations: {
         title: `Veno Marketplace - ${resolvedTitle}`,
         description: `Purchase of ${resolvedTitle} (Qty: ${qty})`,
-        logo: `${resolvedFrontendUrl}/veno-logo.png`,
+        ...(isPublicHttpsFrontend ? { logo: `${resolvedFrontendUrl}/veno-logo.png` } : {}),
       },
       meta: {
         purchase_type: 'tutorial',

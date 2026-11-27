@@ -2,6 +2,7 @@ import { supabase, isOnline } from '@/integrations/supabase/client';
 
 export const NETWORK_DATA_RATE_MB_PER_HOUR = 500;
 export const MIN_CLAIMABLE_DATA_MB = 100;
+export const STUDY_IDLE_TIMEOUT_MS = 60_000;
 
 export type StudyPageType = 'offline-courses' | 'library' | 'course-material-test';
 export type StudyActivityType = 'reading' | 'testing';
@@ -15,6 +16,8 @@ export interface LocalStudySession {
   courseId?: string | null;
   courseCode?: string | null;
   durationSeconds: number;
+  verifiedInteractions?: number;
+  isActivityVerified?: boolean;
   startedAt: string;
   endedAt: string;
   syncStatus: 'pending' | 'synced';
@@ -43,8 +46,13 @@ export interface NetworkDataClaim {
   rate_mb_per_hour: number;
   status: 'pending' | 'processing' | 'fulfilled' | 'failed';
   provider_reference?: string | null;
+  failure_reason?: string | null;
   created_at: string;
   fulfilled_at?: string | null;
+}
+
+export interface AdminNetworkDataClaim extends NetworkDataClaim {
+  user_email?: string;
 }
 
 interface DynamicSupabaseQuery {
@@ -53,6 +61,16 @@ interface DynamicSupabaseQuery {
       eq: (col: string, val: string) => {
         order: (col: string, opts: { ascending: boolean }) => {
           limit: (n: number) => Promise<{ data: unknown; error: { message: string } | null }>;
+        };
+      };
+      order: (col: string, opts: { ascending: boolean }) => {
+        limit: (n: number) => Promise<{ data: unknown; error: { message: string } | null }>;
+      };
+    };
+    update: (values: Record<string, unknown>) => {
+      eq: (col: string, val: string) => {
+        select: (cols: string) => {
+          single: () => Promise<{ data: unknown; error: { message: string } | null }>;
         };
       };
     };
@@ -142,6 +160,7 @@ export function formatStudyDuration(totalSeconds: number): string {
 export class OfflineStudyRewardService {
   /**
    * Records or updates an active reading/testing session chunk locally (and syncs when online).
+   * Enforces verified user activity and wall-clock duration bounds so idle time is not rewarded.
    */
   static async recordStudyChunk(params: {
     userId: string;
@@ -151,10 +170,31 @@ export class OfflineStudyRewardService {
     durationSeconds: number;
     startedAt: string;
     endedAt: string;
+    verifiedInteractions?: number;
     courseId?: string | null;
     courseCode?: string | null;
   }): Promise<void> {
     if (!params.userId || params.durationSeconds < 5) return;
+
+    const interactions = Math.max(0, Math.floor(params.verifiedInteractions ?? 0));
+    if (interactions <= 0) {
+      // Do not allocate study seconds if zero user interactions were observed
+      return;
+    }
+
+    const startMs = new Date(params.startedAt).getTime();
+    const endMs = new Date(params.endedAt).getTime();
+    const elapsedWallSeconds =
+      Number.isFinite(startMs) && Number.isFinite(endMs) && endMs >= startMs
+        ? Math.round((endMs - startMs) / 1000)
+        : Math.round(params.durationSeconds);
+
+    const boundedDuration = Math.min(
+      43200,
+      Math.max(0, Math.round(params.durationSeconds)),
+      Math.max(15, elapsedWallSeconds + 5)
+    );
+    if (boundedDuration < 5) return;
 
     const existing = loadLocalStudySessions(params.userId);
     const idx = existing.findIndex((s) => s.clientSessionId === params.clientSessionId);
@@ -166,7 +206,9 @@ export class OfflineStudyRewardService {
       activityType: params.activityType,
       courseId: params.courseId || null,
       courseCode: params.courseCode || null,
-      durationSeconds: Math.min(43200, Math.round(params.durationSeconds)),
+      durationSeconds: boundedDuration,
+      verifiedInteractions: interactions,
+      isActivityVerified: true,
       startedAt: params.startedAt,
       endedAt: params.endedAt,
       syncStatus: 'pending',
@@ -192,7 +234,13 @@ export class OfflineStudyRewardService {
     if (!userId || !isOnline()) return 0;
 
     const sessions = loadLocalStudySessions(userId);
-    const pending = sessions.filter((s) => s.syncStatus === 'pending' && s.durationSeconds >= 5);
+    const pending = sessions.filter(
+      (s) =>
+        s.syncStatus === 'pending' &&
+        s.durationSeconds >= 5 &&
+        (s.verifiedInteractions ?? 1) > 0 &&
+        s.isActivityVerified !== false
+    );
     if (pending.length === 0) return 0;
 
     const payload = pending.map((s) => ({
@@ -203,6 +251,8 @@ export class OfflineStudyRewardService {
       course_id: s.courseId || null,
       course_code: s.courseCode || null,
       duration_seconds: Math.min(43200, Math.max(0, Math.round(s.durationSeconds))),
+      verified_interactions: Math.max(1, Math.round(s.verifiedInteractions ?? 1)),
+      is_activity_verified: true,
       started_at: s.startedAt,
       ended_at: s.endedAt,
     }));
@@ -351,5 +401,71 @@ export class OfflineStudyRewardService {
       message: data.message || 'Network data claim submitted!',
       claim: data.claim as NetworkDataClaim | undefined,
     };
+  }
+
+  /**
+   * Admin: fetches all student network data claim requests with user emails.
+   */
+  static async getAllDataClaimsForAdmin(): Promise<AdminNetworkDataClaim[]> {
+    const { data, error } = await dynamicSupabase
+      .from('network_data_claims')
+      .select('*')
+      .order('created_at', { ascending: false })
+      .limit(200);
+
+    if (error) {
+      throw new Error(error.message || 'Failed to fetch network data requests');
+    }
+
+    const claims = Array.isArray(data) ? (data as NetworkDataClaim[]) : [];
+    if (claims.length === 0) return [];
+
+    const emailMap = new Map<string, string>();
+    const { data: userViews } = await supabase
+      .from('admin_user_view')
+      .select('user_id, email');
+
+    if (Array.isArray(userViews)) {
+      for (const row of userViews) {
+        if (row.user_id && row.email) {
+          emailMap.set(row.user_id, row.email);
+        }
+      }
+    }
+
+    return claims.map((c) => ({
+      ...c,
+      user_email: emailMap.get(c.user_id) || undefined,
+    }));
+  }
+
+  /**
+   * Admin: updates a claim's fulfillment status (processing, fulfilled, or failed).
+   */
+  static async updateDataClaimStatus(params: {
+    claimId: string;
+    status: NetworkDataClaim['status'];
+    providerReference?: string | null;
+    failureReason?: string | null;
+  }): Promise<NetworkDataClaim> {
+    const updatePayload: Record<string, unknown> = {
+      status: params.status,
+      provider_reference: params.providerReference?.trim() || null,
+      failure_reason: params.status === 'failed' ? params.failureReason?.trim() || 'Rejected by admin' : null,
+      fulfilled_at: params.status === 'fulfilled' ? new Date().toISOString() : null,
+    };
+
+    const { data, error } = await dynamicSupabase
+      .from('network_data_claims')
+      .update(updatePayload)
+      .eq('id', params.claimId)
+      .select('*')
+      .single();
+
+    if (error || !data) {
+      throw new Error(error?.message || 'Failed to update data claim status');
+    }
+
+    return data as NetworkDataClaim;
   }
 }

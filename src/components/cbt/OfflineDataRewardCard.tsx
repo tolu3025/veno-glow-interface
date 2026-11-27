@@ -30,6 +30,7 @@ import {
   NetworkProvider,
   OfflineDataBalance,
   OfflineStudyRewardService,
+  STUDY_IDLE_TIMEOUT_MS,
   StudyActivityType,
   StudyPageType,
 } from '@/services/offlineStudyRewardService';
@@ -73,13 +74,18 @@ export const OfflineDataRewardCard: React.FC<OfflineDataRewardCardProps> = ({
   const [networkProvider, setNetworkProvider] = useState<NetworkProvider>('MTN');
   const [isClaiming, setIsClaiming] = useState(false);
   const [isRefreshing, setIsRefreshing] = useState(false);
+  const [isIdle, setIsIdle] = useState(false);
 
   const sessionIdRef = useRef<string>(`sess_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`);
   const startedAtRef = useRef<string>(new Date().toISOString());
   const chunkSecondsRef = useRef<number>(0);
+  const lastActivityAtRef = useRef<number>(Date.now());
+  const interactionCountRef = useRef<number>(1);
+  const lastPointerMoveRef = useRef<number>(0);
 
   const flushChunk = useCallback(async () => {
     if (!trackSession || !user?.id || chunkSecondsRef.current < 5) return;
+    if (interactionCountRef.current <= 0) return;
     const duration = chunkSecondsRef.current;
     await OfflineStudyRewardService.recordStudyChunk({
       userId: user.id,
@@ -87,6 +93,7 @@ export const OfflineDataRewardCard: React.FC<OfflineDataRewardCardProps> = ({
       page,
       activityType,
       durationSeconds: duration,
+      verifiedInteractions: interactionCountRef.current,
       startedAt: startedAtRef.current,
       endedAt: new Date().toISOString(),
       courseId,
@@ -119,10 +126,65 @@ export const OfflineDataRewardCard: React.FC<OfflineDataRewardCardProps> = ({
     sessionIdRef.current = `sess_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
     startedAtRef.current = new Date().toISOString();
     chunkSecondsRef.current = 0;
+    lastActivityAtRef.current = Date.now();
+    interactionCountRef.current = 1;
+    setIsIdle(false);
     setActiveLiveSeconds(0);
   }, [trackSession, page, activityType, courseId, flushChunk]);
 
-  // Active 1s ticker while tab is visible + periodic flush every 15s (when tracking)
+  // Track real user interactions (click, scroll, keyboard, touch, throttled pointermove)
+  // so idle users leaving the screen open cannot farm data.
+  useEffect(() => {
+    if (!trackSession || typeof window === 'undefined') return;
+
+    const markActive = () => {
+      lastActivityAtRef.current = Date.now();
+      interactionCountRef.current += 1;
+      setIsIdle(false);
+    };
+
+    const handlePointerMove = () => {
+      const now = Date.now();
+      if (now - lastPointerMoveRef.current >= 2000) {
+        lastPointerMoveRef.current = now;
+        markActive();
+      }
+    };
+
+    const handleVisibilityOrFocus = () => {
+      if (document.visibilityState === 'visible') {
+        lastActivityAtRef.current = Date.now();
+        setIsIdle(false);
+      } else {
+        void flushChunk();
+      }
+    };
+
+    const events: (keyof WindowEventMap)[] = [
+      'pointerdown',
+      'keydown',
+      'wheel',
+      'scroll',
+      'touchstart',
+      'click',
+      'input',
+      'change',
+    ];
+
+    events.forEach((evt) => window.addEventListener(evt, markActive, { passive: true }));
+    window.addEventListener('pointermove', handlePointerMove, { passive: true });
+    document.addEventListener('visibilitychange', handleVisibilityOrFocus);
+    window.addEventListener('focus', handleVisibilityOrFocus);
+
+    return () => {
+      events.forEach((evt) => window.removeEventListener(evt, markActive));
+      window.removeEventListener('pointermove', handlePointerMove);
+      document.removeEventListener('visibilitychange', handleVisibilityOrFocus);
+      window.removeEventListener('focus', handleVisibilityOrFocus);
+    };
+  }, [trackSession, flushChunk]);
+
+  // Active 1s ticker only while tab is visible AND user was recently active (within STUDY_IDLE_TIMEOUT_MS)
   useEffect(() => {
     void refreshBalance();
 
@@ -133,6 +195,18 @@ export const OfflineDataRewardCard: React.FC<OfflineDataRewardCardProps> = ({
         return;
       }
 
+      const idleForMs = Date.now() - lastActivityAtRef.current;
+      if (idleForMs >= STUDY_IDLE_TIMEOUT_MS) {
+        setIsIdle((wasIdle) => {
+          if (!wasIdle) {
+            void flushChunk();
+          }
+          return true;
+        });
+        return;
+      }
+
+      setIsIdle(false);
       chunkSecondsRef.current += 1;
       setActiveLiveSeconds(chunkSecondsRef.current);
 
@@ -208,10 +282,29 @@ export const OfflineDataRewardCard: React.FC<OfflineDataRewardCardProps> = ({
             </div>
             <div className="flex items-center gap-2 flex-wrap">
               {trackSession && (
-                <Badge variant="outline" className="border-emerald-500/40 text-emerald-600 dark:text-emerald-400">
-                  <Clock className="h-3.5 w-3.5 mr-1" />
-                  {activityType === 'testing' ? 'Testing' : 'Reading'}: {formatStudyDuration(activeLiveSeconds)}
-                </Badge>
+                <>
+                  <Badge
+                    variant="outline"
+                    className={
+                      isIdle
+                        ? 'border-amber-500/50 text-amber-600 dark:text-amber-400'
+                        : 'border-emerald-500/40 text-emerald-600 dark:text-emerald-400'
+                    }
+                  >
+                    <Clock className="h-3.5 w-3.5 mr-1" />
+                    {activityType === 'testing' ? 'Testing' : 'Reading'}: {formatStudyDuration(activeLiveSeconds)}
+                  </Badge>
+                  <Badge
+                    variant="outline"
+                    className={
+                      isIdle
+                        ? 'border-amber-500/50 bg-amber-500/10 text-amber-700 dark:text-amber-300'
+                        : 'border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300'
+                    }
+                  >
+                    {isIdle ? 'Paused (Idle — scroll/click to resume)' : 'Active • Tracking'}
+                  </Badge>
+                </>
               )}
               <Button
                 variant="outline"
