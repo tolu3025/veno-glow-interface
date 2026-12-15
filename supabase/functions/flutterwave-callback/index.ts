@@ -12,6 +12,9 @@ function sanitizeFrontendUrl(candidate?: string | null): string {
   if (!candidate) return fallback.replace(/\/$/, '');
   try {
     const parsed = new URL(candidate);
+    if (parsed.protocol === 'com.ng.venobot.app:') {
+      return `${parsed.protocol}//${parsed.host || 'app'}`;
+    }
     if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
       return parsed.origin;
     }

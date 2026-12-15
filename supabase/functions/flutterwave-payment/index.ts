@@ -20,6 +20,9 @@ function resolveFrontendUrl(explicitUrl: string | undefined, req: Request): stri
     if (!candidate) continue;
     try {
       const parsed = new URL(candidate);
+      if (parsed.protocol === 'com.ng.venobot.app:') {
+        return `${parsed.protocol}//${parsed.host || 'app'}`;
+      }
       if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
         return parsed.origin;
       }

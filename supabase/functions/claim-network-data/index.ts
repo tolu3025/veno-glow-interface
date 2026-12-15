@@ -186,6 +186,47 @@ serve(async (req) => {
       }
     }
 
+    // Notify admin by email when a new pending data claim is submitted
+    const brevoApiKey = Deno.env.get("BREVO_API_KEY")?.trim();
+    const adminEmail = Deno.env.get("ADMIN_NOTIFICATION_EMAIL")?.trim() || "williamsbenjaminacc@gmail.com";
+    const frontendBase = (Deno.env.get("FRONTEND_URL") || "https://venobot.online").replace(/\/$/, "");
+    if (brevoApiKey && adminEmail) {
+      try {
+        await fetch("https://api.brevo.com/v3/smtp/email", {
+          method: "POST",
+          headers: {
+            Accept: "application/json",
+            "Content-Type": "application/json",
+            "api-key": brevoApiKey,
+          },
+          body: JSON.stringify({
+            sender: {
+              name: "Veno Data Rewards",
+              email: "notifications@veno.com",
+            },
+            to: [{ email: adminEmail }],
+            subject: `New Data Request: ${claimMb} MB (${networkProvider}) - ${phoneNumber}`,
+            htmlContent: `
+              <div style="font-family: sans-serif; max-width: 600px; margin: 0 auto;">
+                <h2 style="color: #165B33;">New Student Data Reward Request</h2>
+                <p>A student has submitted a verified offline study data claim:</p>
+                <table style="border-collapse: collapse; width: 100%; margin: 16px 0;">
+                  <tr><td style="padding: 8px; border: 1px solid #e5e7eb;"><strong>Student</strong></td><td style="padding: 8px; border: 1px solid #e5e7eb;">${user.email || user.id}</td></tr>
+                  <tr><td style="padding: 8px; border: 1px solid #e5e7eb;"><strong>Phone Number</strong></td><td style="padding: 8px; border: 1px solid #e5e7eb;">${phoneNumber}</td></tr>
+                  <tr><td style="padding: 8px; border: 1px solid #e5e7eb;"><strong>Network</strong></td><td style="padding: 8px; border: 1px solid #e5e7eb;">${networkProvider}</td></tr>
+                  <tr><td style="padding: 8px; border: 1px solid #e5e7eb;"><strong>Data Amount</strong></td><td style="padding: 8px; border: 1px solid #e5e7eb;"><strong>${claimMb} MB</strong></td></tr>
+                  <tr><td style="padding: 8px; border: 1px solid #e5e7eb;"><strong>Verified Study Hours</strong></td><td style="padding: 8px; border: 1px solid #e5e7eb;">${totalHours} hrs</td></tr>
+                </table>
+                <p><a href="${frontendBase}/admin/data-requests" style="display: inline-block; background-color: #165B33; color: #ffffff; padding: 10px 18px; border-radius: 6px; text-decoration: none; font-weight: 600;">Open Admin Data Requests</a></p>
+              </div>
+            `,
+          }),
+        });
+      } catch (emailErr) {
+        console.warn("Could not send admin data request email alert:", emailErr);
+      }
+    }
+
     return new Response(
       JSON.stringify({
         success: true,

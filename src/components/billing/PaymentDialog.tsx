@@ -1,4 +1,6 @@
 import React, { useState, useEffect } from 'react';
+import { Capacitor } from '@capacitor/core';
+import { Browser } from '@capacitor/browser';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -59,10 +61,46 @@ const PaymentDialog: React.FC<PaymentDialogProps> = ({
       )
       .subscribe();
 
+    // On native Android, also verify payment status if the user closes the Custom Tab manually
+    let browserFinishedHandle: { remove: () => Promise<void> } | null = null;
+    if (Capacitor.isNativePlatform()) {
+      Browser.addListener('browserFinished', async () => {
+        const { data: latest } = await supabase
+          .from('user_payments')
+          .select('status')
+          .eq('id', checkoutSession.paymentId)
+          .maybeSingle();
+
+        if (latest?.status === 'completed') {
+          setPaymentCompleted(true);
+          toast.success('Payment confirmed! Your subscription is now active.');
+          onPaymentComplete?.();
+          onOpenChange(false);
+        } else if (checkoutSession.txRef) {
+          const verified = await BillingService.verifyPayment({
+            paymentId: checkoutSession.paymentId,
+            txRef: checkoutSession.txRef,
+            featureType,
+          });
+          if (verified.success) {
+            setPaymentCompleted(true);
+            toast.success('Payment confirmed! Your subscription is now active.');
+            onPaymentComplete?.();
+            onOpenChange(false);
+          }
+        }
+      })
+        .then((handle) => {
+          browserFinishedHandle = handle;
+        })
+        .catch(() => {});
+    }
+
     return () => {
       supabase.removeChannel(channel);
+      browserFinishedHandle?.remove().catch(() => {});
     };
-  }, [checkoutSession?.paymentId, onOpenChange, onPaymentComplete]);
+  }, [checkoutSession?.paymentId, checkoutSession?.txRef, featureType, onOpenChange, onPaymentComplete]);
 
   const handlePayment = async () => {
     setIsProcessing(true);
@@ -73,8 +111,8 @@ const PaymentDialog: React.FC<PaymentDialogProps> = ({
       if (session?.link) {
         setCheckoutSession(session);
         setIsProcessing(false);
-        toast.info('Redirecting to Flutterwave Checkout...');
-        window.location.assign(session.link);
+        toast.info('Opening Flutterwave Checkout...');
+        await BillingService.openPaymentCheckout(session.link);
       } else {
         setIsProcessing(false);
       }
@@ -130,11 +168,12 @@ const PaymentDialog: React.FC<PaymentDialogProps> = ({
               </p>
             </div>
             <div className="flex flex-col w-full gap-2">
-              <Button asChild className="w-full">
-                <a href={checkoutSession.link} rel="noopener noreferrer">
-                  <ExternalLink className="mr-2 h-4 w-4" />
-                  Continue to Flutterwave Checkout
-                </a>
+              <Button
+                className="w-full"
+                onClick={() => void BillingService.openPaymentCheckout(checkoutSession.link)}
+              >
+                <ExternalLink className="mr-2 h-4 w-4" />
+                Continue to Flutterwave Checkout
               </Button>
               <Button variant="ghost" size="sm" onClick={() => setCheckoutSession(null)}>
                 Cancel

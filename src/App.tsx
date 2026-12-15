@@ -13,6 +13,7 @@ import { StreakMilestoneDialog } from "@/components/streak/StreakMilestoneDialog
 import { RouteTracker } from "@/components/RouteTracker";
 import { InstructionPopup } from "@/components/popups/InstructionPopup";
 import { InstallPrompt } from "@/components/pwa/InstallPrompt";
+import { initNativeAndroid } from "@/utils/nativeAndroid";
 import AdminSetup from "@/components/AdminSetup";
 import Index from "./pages/Index";
 import CbtPage from "./pages/cbt/index";
@@ -394,6 +395,10 @@ const AppRoutes = () => {
 
 // App component as a proper React function component
 const App = () => {
+  useEffect(() => {
+    return initNativeAndroid();
+  }, []);
+
   return (
     <React.StrictMode>
       <QueryClientProvider client={queryClient}>

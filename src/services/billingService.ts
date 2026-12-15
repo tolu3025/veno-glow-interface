@@ -1,5 +1,9 @@
+import { Capacitor } from '@capacitor/core';
+import { Browser } from '@capacitor/browser';
 import { supabase } from '@/integrations/supabase/client';
 import { toast } from 'sonner';
+
+export const NATIVE_PAYMENT_FRONTEND_URL = 'com.ng.venobot.app://app';
 
 export type FeatureType = 'manual_test' | 'ai_test' | 'voice_tutor';
 export type PaymentStatus = 'pending' | 'completed' | 'failed' | 'refunded';
@@ -37,6 +41,33 @@ export interface InitiatedPaymentSession {
 }
 
 export class BillingService {
+  /**
+   * Returns the return origin for payment callbacks.
+   * On native Android (Capacitor), uses our custom deep-link scheme so
+   * Flutterwave redirects straight back into the Veno app.
+   */
+  static getPaymentFrontendUrl(): string | undefined {
+    if (Capacitor.isNativePlatform()) {
+      return NATIVE_PAYMENT_FRONTEND_URL;
+    }
+    return typeof window !== 'undefined' ? window.location.origin : undefined;
+  }
+
+  /**
+   * Opens Flutterwave checkout in a Chrome Custom Tab on native Android,
+   * or redirects normally in web browsers.
+   */
+  static async openPaymentCheckout(checkoutUrl: string): Promise<void> {
+    if (Capacitor.isNativePlatform()) {
+      await Browser.open({
+        url: checkoutUrl,
+        presentationStyle: 'popover',
+      });
+      return;
+    }
+    window.location.assign(checkoutUrl);
+  }
+
   /**
    * Check if user has access to a specific feature
    */
@@ -224,7 +255,7 @@ export class BillingService {
           featureType,
           userEmail: user.email,
           userName,
-          frontendUrl: typeof window !== 'undefined' ? window.location.origin : undefined,
+          frontendUrl: this.getPaymentFrontendUrl(),
         },
       });
 
@@ -285,8 +316,8 @@ export class BillingService {
     const session = await this.initiatePaymentSession(featureType);
     if (!session) return null;
 
-    toast.info('Redirecting to Flutterwave payment checkout...');
-    window.location.assign(session.link);
+    toast.info('Opening Flutterwave payment checkout...');
+    await this.openPaymentCheckout(session.link);
     return session.paymentId;
   }
 
@@ -306,7 +337,7 @@ export class BillingService {
           transaction_id: params.transactionId || undefined,
           tx_ref: params.txRef || undefined,
           feature_type: params.featureType || undefined,
-          frontend_url: typeof window !== 'undefined' ? window.location.origin : undefined,
+          frontend_url: this.getPaymentFrontendUrl(),
           status: 'successful',
         },
       });

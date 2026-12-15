@@ -12,6 +12,7 @@ import { Label } from "@/components/ui/label";
 import AdPlacement from "@/components/ads/AdPlacement";
 import { toast } from "@/components/ui/use-toast";
 import { supabase } from "@/integrations/supabase/client";
+import { BillingService } from "@/services/billingService";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { Database } from "@/integrations/supabase/types";
 import { useAuth } from "@/hooks/useAuth";
@@ -340,7 +341,7 @@ const MarketplacePage = () => {
           buyerEmail,
           buyerName,
           quantity,
-          frontendUrl: window.location.origin,
+          frontendUrl: BillingService.getPaymentFrontendUrl(),
           userId: auth.user?.id
         }
       });
@@ -362,7 +363,8 @@ const MarketplacePage = () => {
       const { data } = response;
 
       if (data?.success && data?.paymentLink) {
-        window.location.href = data.paymentLink;
+        await BillingService.openPaymentCheckout(data.paymentLink);
+        setIsProcessingPayment(false);
       } else {
         throw new Error(data?.error || 'Failed to generate payment link');
       }

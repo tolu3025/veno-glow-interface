@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { supabase } from '@/integrations/supabase/client';
+import { signInWithGoogle } from '@/utils/nativeAuth';
 import { toast } from 'sonner';
 import { useAuth } from '@/providers/AuthProvider';
 import { Button } from '@/components/ui/button';
@@ -31,14 +32,7 @@ const PWAAuthPage: React.FC = () => {
   const handleGoogleSignIn = async () => {
     setLoading(true);
     try {
-      const redirectUrl = `${window.location.origin}/pwa/home`;
-      
-      const { error } = await supabase.auth.signInWithOAuth({
-        provider: 'google',
-        options: {
-          redirectTo: redirectUrl,
-        },
-      });
+      const { error } = await signInWithGoogle('/pwa/home');
 
       if (error) {
         toast.error(error.message);

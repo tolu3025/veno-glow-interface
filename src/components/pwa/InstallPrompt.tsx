@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react';
+import { Capacitor } from '@capacitor/core';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Download, X, Smartphone, Zap, Wifi, Share, Plus } from 'lucide-react';
@@ -31,6 +32,12 @@ export const InstallPrompt = () => {
   const [showInstructions, setShowInstructions] = useState(false);
 
   useEffect(() => {
+    // Never show browser PWA install prompt inside native Capacitor app
+    if (Capacitor.isNativePlatform()) {
+      setIsInstalled(true);
+      return;
+    }
+
     // Detect platform
     if (isIOS()) {
       setPlatform('ios');

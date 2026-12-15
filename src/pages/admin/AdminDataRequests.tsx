@@ -36,6 +36,7 @@ import {
   NetworkDataClaim,
   OfflineStudyRewardService,
 } from '@/services/offlineStudyRewardService';
+import { supabase } from '@/integrations/supabase/client';
 import { toast } from 'sonner';
 
 type StatusFilter = 'all' | NetworkDataClaim['status'];
@@ -73,6 +74,34 @@ const AdminDataRequests = () => {
 
   useEffect(() => {
     void loadClaims();
+
+    // Subscribe to realtime inserts/updates on network_data_claims so admin sees new requests live
+    const channel = supabase
+      .channel('admin-network-data-claims')
+      .on(
+        'postgres_changes',
+        {
+          event: '*',
+          schema: 'public',
+          table: 'network_data_claims',
+        },
+        (payload) => {
+          if (payload.eventType === 'INSERT') {
+            const newClaim = payload.new as Partial<NetworkDataClaim> | null;
+            if (newClaim?.data_mb && newClaim?.network_provider) {
+              toast.info(
+                `New data request: ${newClaim.data_mb} MB (${newClaim.network_provider}) → ${newClaim.phone_number || ''}`
+              );
+            }
+          }
+          void loadClaims();
+        }
+      )
+      .subscribe();
+
+    return () => {
+      supabase.removeChannel(channel);
+    };
   }, [loadClaims]);
 
   const stats = useMemo(() => {
