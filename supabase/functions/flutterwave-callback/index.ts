@@ -91,6 +91,7 @@ serve(async (req) => {
     let purchaseId: string | null = null;
     let roomId: string | null = null;
     let roomCode: string | null = null;
+    let walletUserId: string | null = null;
     let isWebhook = false;
 
     if (req.method === 'GET') {
@@ -105,6 +106,7 @@ serve(async (req) => {
       purchaseId = url.searchParams.get('purchase_id');
       roomId = url.searchParams.get('room_id');
       roomCode = url.searchParams.get('room_code');
+      walletUserId = url.searchParams.get('user_id');
       frontendUrl = sanitizeFrontendUrl(url.searchParams.get('frontend_url'));
 
       console.log('Flutterwave redirect received (GET):', {
@@ -148,6 +150,7 @@ serve(async (req) => {
         purchaseId = body.data.meta?.purchase_id || null;
         roomId = body.data.meta?.room_id || null;
         roomCode = body.data.meta?.room_code || null;
+        walletUserId = body.data.meta?.user_id || null;
         frontendUrl = sanitizeFrontendUrl(body.data.meta?.frontend_url);
       } else {
         // Manual verification call from frontend
@@ -161,6 +164,7 @@ serve(async (req) => {
         purchaseId = body.purchase_id || null;
         roomId = body.room_id || null;
         roomCode = body.room_code || null;
+        walletUserId = body.user_id || null;
         if (body.frontend_url) {
           frontendUrl = sanitizeFrontendUrl(body.frontend_url);
         }
@@ -282,11 +286,83 @@ serve(async (req) => {
         frontendUrl = sanitizeFrontendUrl(meta.frontend_url);
       }
 
-      const resolvedPurchaseType = meta.purchase_type || purchaseType || (verifiedTxRef?.startsWith('veno_prize_') ? 'prize_room' : null);
+      const resolvedPurchaseType =
+        meta.purchase_type ||
+        purchaseType ||
+        (verifiedTxRef?.startsWith('veno_prize_')
+          ? 'prize_room'
+          : verifiedTxRef?.startsWith('veno_wallet_')
+            ? 'wallet_deposit'
+            : null);
       const resolvedTutorialId = meta.tutorial_id || tutorialId;
       const resolvedPurchaseId = meta.purchase_id || purchaseId;
       const resolvedRoomId = meta.room_id || roomId;
       const resolvedRoomCode = meta.room_code || roomCode;
+      const resolvedWalletUserId = meta.user_id || walletUserId;
+
+      if (resolvedPurchaseType === 'wallet_deposit') {
+        const paidAmount = Math.floor(Number(verifiedTx.amount || 0));
+        const currencyOk = !verifiedTx.currency || String(verifiedTx.currency).toUpperCase() === 'NGN';
+
+        if (!currencyOk || paidAmount <= 0 || !resolvedWalletUserId) {
+          if (req.method === 'GET') {
+            return new Response(null, {
+              status: 302,
+              headers: { ...corsHeaders, 'Location': buildFailedUrl('invalid_wallet_deposit') },
+            });
+          }
+          return new Response(
+            JSON.stringify({ success: false, error: 'Invalid wallet deposit details' }),
+            { status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+          );
+        }
+
+        const { error: creditErr } = await supabase.rpc('credit_student_wallet_deposit', {
+          p_user_id: resolvedWalletUserId,
+          p_amount_ngn: paidAmount,
+          p_reference: verifiedTxRef,
+          p_flw_tx_id: verifiedTxId,
+        });
+
+        if (creditErr) {
+          console.error('Failed to credit student wallet:', creditErr);
+          throw creditErr;
+        }
+
+        await recordPaymentActivity(
+          supabase,
+          resolvedWalletUserId,
+          verifiedTx.customer?.email || null,
+          {
+            type: 'wallet_deposit',
+            description: `Deposited ₦${paidAmount.toLocaleString()} into Veno Cash Wallet`,
+            timestamp: new Date().toISOString(),
+          }
+        );
+
+        if (req.method === 'GET') {
+          const successUrl = new URL(`${frontendUrl}/payment/success`);
+          successUrl.searchParams.set('type', 'wallet_deposit');
+          successUrl.searchParams.set('amount', String(paidAmount));
+          if (verifiedTxRef) successUrl.searchParams.set('tx_ref', verifiedTxRef);
+          if (verifiedTxId) successUrl.searchParams.set('transaction_id', verifiedTxId);
+
+          return new Response(null, {
+            status: 302,
+            headers: { ...corsHeaders, 'Location': successUrl.toString() },
+          });
+        }
+
+        return new Response(
+          JSON.stringify({
+            success: true,
+            status: 'successful',
+            type: 'wallet_deposit',
+            amount: paidAmount,
+          }),
+          { headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+        );
+      }
 
       if (resolvedPurchaseType === 'prize_room') {
         let prizeRoom: any = null;

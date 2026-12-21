@@ -14,6 +14,12 @@ function getDestinationForFeature(
   roomCode?: string | null
 ) {
   const type = featureType || paymentType;
+  if (type === 'wallet_deposit') {
+    return {
+      path: '/cbt/streak-challenge?tab=prize-house',
+      label: 'Open My Cash Wallet',
+    };
+  }
   if (type === 'prize_room') {
     return {
       path: roomCode ? `/cbt/room/${roomCode}` : '/cbt/streak-challenge',
@@ -51,6 +57,18 @@ const PaymentSuccess = () => {
 
   useEffect(() => {
     const fetchAndVerify = async () => {
+      if (purchaseType === 'wallet_deposit') {
+        const numericAmount = Number(prizeAmount || 0);
+        setPaymentDetails({
+          id: txRef || transactionId || 'wallet_deposit',
+          planName: 'Veno Student Cash Wallet Deposit',
+          formattedAmount: numericAmount > 0 ? `₦${numericAmount.toLocaleString()}` : 'Credited',
+          expires_at: null,
+        });
+        setLoading(false);
+        return;
+      }
+
       if (purchaseType === 'prize_room') {
         const numericAmount = Number(prizeAmount || 0);
         setPaymentDetails({
@@ -124,11 +142,13 @@ const PaymentSuccess = () => {
   }, [paymentId, featureType, purchaseType, transactionId, txRef, roomCode, prizeAmount, searchParams]);
 
   const destination = getDestinationForFeature(
-    purchaseType === 'prize_room'
-      ? 'prize_room'
-      : purchaseType === 'tutorial'
-        ? 'tutorial'
-        : featureType,
+    purchaseType === 'wallet_deposit'
+      ? 'wallet_deposit'
+      : purchaseType === 'prize_room'
+        ? 'prize_room'
+        : purchaseType === 'tutorial'
+          ? 'tutorial'
+          : featureType,
     paymentDetails?.payment_type,
     roomCode
   );
@@ -167,11 +187,13 @@ const PaymentSuccess = () => {
               {verifying ? 'Confirming Payment...' : 'Payment Successful!'}
             </h1>
             <p className="text-muted-foreground">
-              {purchaseType === 'prize_room'
-                ? 'Your Open House cash prize pool is now funded and live for players to join!'
-                : purchaseType === 'tutorial'
-                  ? 'Your tutorial purchase has been confirmed.'
-                  : 'Your subscription has been activated successfully.'}
+              {purchaseType === 'wallet_deposit'
+                ? 'Your Veno Student Cash Wallet has been credited! You can now fund Open House prize rooms or withdraw anytime.'
+                : purchaseType === 'prize_room'
+                  ? 'Your Open House cash prize pool is now funded and live for players to join!'
+                  : purchaseType === 'tutorial'
+                    ? 'Your tutorial purchase has been confirmed.'
+                    : 'Your subscription has been activated successfully.'}
             </p>
           </div>
         </div>

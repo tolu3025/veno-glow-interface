@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { motion } from 'framer-motion';
 import {
   Users,
@@ -18,6 +18,7 @@ import {
   Banknote,
   ShieldCheck,
   AlertTriangle,
+  Wallet,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -58,16 +59,40 @@ export const RoomLobby: React.FC<RoomLobbyProps> = ({
 }) => {
   const [copiedCode, setCopiedCode] = useState(false);
   const [isDepositing, setIsDepositing] = useState(false);
+  const [hostWalletNgn, setHostWalletNgn] = useState(0);
 
   const roomUrl = `${getPublicOrigin()}/cbt/room/${room.room_code}`;
   const questionCount = Array.isArray(room.questions) ? room.questions.length : 0;
   const hasPrize = Boolean(room.has_prize_pool && Number(room.prize_pool_ngn || 0) > 0);
   const isPrizePending = hasPrize && room.prize_status === 'pending_deposit';
   const isPrizeFunded = hasPrize && room.prize_status === 'funded';
-  const prizeBreakdown = calculatePrizeBreakdown(
-    Number(room.prize_pool_ngn || 0),
-    room.prize_splits
-  );
+  const prizeAmount = Number(room.prize_pool_ngn || 0);
+  const prizeBreakdown = calculatePrizeBreakdown(prizeAmount, room.prize_splits);
+
+  useEffect(() => {
+    if (isPrizePending && isHost && currentUserId) {
+      PrizeRoomService.getAvailableWalletBalance(currentUserId).then(setHostWalletNgn);
+    }
+  }, [isPrizePending, isHost, currentUserId]);
+
+  const handlePayFromWallet = async () => {
+    setIsDepositing(true);
+    try {
+      await PrizeRoomService.fundPrizeRoomFromWallet(room.id);
+      toast({
+        title: 'Prize Pool Funded from Wallet!',
+        description: `${formatNaira(prizeAmount)} is now locked in escrow. You can start the match!`,
+      });
+    } catch (err: any) {
+      toast({
+        title: 'Wallet Payment Error',
+        description: err?.message || 'Could not fund from wallet.',
+        variant: 'destructive',
+      });
+    } finally {
+      setIsDepositing(false);
+    }
+  };
 
   const handleCompleteDeposit = async () => {
     setIsDepositing(true);
@@ -234,18 +259,34 @@ export const RoomLobby: React.FC<RoomLobbyProps> = ({
             </div>
 
             {isPrizePending && isHost && (
-              <Button
-                onClick={handleCompleteDeposit}
-                disabled={isDepositing}
-                className="bg-gradient-to-r from-amber-500 to-emerald-600 hover:from-amber-600 hover:to-emerald-700 text-white font-bold shrink-0"
-              >
-                {isDepositing ? (
-                  <Loader2 className="w-4 h-4 mr-2 animate-spin" />
-                ) : (
-                  <Banknote className="w-4 h-4 mr-2" />
+              <div className="flex flex-col gap-2 shrink-0">
+                {hostWalletNgn >= prizeAmount && (
+                  <Button
+                    onClick={handlePayFromWallet}
+                    disabled={isDepositing}
+                    className="bg-emerald-600 hover:bg-emerald-700 text-white font-bold"
+                  >
+                    {isDepositing ? (
+                      <Loader2 className="w-4 h-4 mr-2 animate-spin" />
+                    ) : (
+                      <Wallet className="w-4 h-4 mr-2" />
+                    )}
+                    Pay {formatNaira(prizeAmount)} from Wallet
+                  </Button>
                 )}
-                Deposit {formatNaira(Number(room.prize_pool_ngn || 0))} Now
-              </Button>
+                <Button
+                  onClick={handleCompleteDeposit}
+                  disabled={isDepositing}
+                  className="bg-gradient-to-r from-amber-500 to-emerald-600 hover:from-amber-600 hover:to-emerald-700 text-white font-bold"
+                >
+                  {isDepositing ? (
+                    <Loader2 className="w-4 h-4 mr-2 animate-spin" />
+                  ) : (
+                    <Banknote className="w-4 h-4 mr-2" />
+                  )}
+                  Deposit via Flutterwave
+                </Button>
+              </div>
             )}
           </div>
         </Card>

@@ -69,6 +69,35 @@ export interface PrizePayoutAllocation {
   room_subject?: string;
 }
 
+export interface StudentWallet {
+  user_id: string;
+  available_balance_ngn: number;
+  pending_withdrawal_ngn: number;
+  total_deposited_ngn: number;
+  total_won_ngn: number;
+  total_withdrawn_ngn: number;
+  created_at?: string;
+  updated_at?: string;
+}
+
+export interface WalletTransaction {
+  id: string;
+  user_id: string;
+  tx_type:
+    | 'deposit'
+    | 'prize_win'
+    | 'prize_room_funding'
+    | 'withdrawal_request'
+    | 'withdrawal_paid'
+    | 'withdrawal_refund';
+  amount_ngn: number;
+  direction: 'credit' | 'debit';
+  status: 'pending' | 'completed' | 'failed';
+  reference: string | null;
+  description: string;
+  created_at: string;
+}
+
 export interface PrizeWithdrawalRequest {
   id: string;
   user_id: string;

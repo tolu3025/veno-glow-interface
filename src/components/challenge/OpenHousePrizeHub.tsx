@@ -9,11 +9,13 @@ import {
   Crown,
   BookOpen,
   Plus,
+  PlusCircle,
   RefreshCw,
   CheckCircle2,
   AlertCircle,
   ShieldCheck,
   ArrowUpRight,
+  ArrowDownLeft,
 } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { Button } from '@/components/ui/button';
@@ -30,6 +32,7 @@ import {
 } from '@/types/challengeRoom';
 import { PrizeRoomService, UserPrizeWalletSummary } from '@/services/prizeRoomService';
 import { PrizeWithdrawalModal } from '@/components/challenge/PrizeWithdrawalModal';
+import { WalletDepositModal } from '@/components/challenge/WalletDepositModal';
 
 interface OpenHousePrizeHubProps {
   onHostPrizeRoomClick: () => void;
@@ -55,17 +58,21 @@ export const OpenHousePrizeHub: React.FC<OpenHousePrizeHubProps> = ({
 
   const [prizeRooms, setPrizeRooms] = useState<FundedRoomCard[]>([]);
   const [wallet, setWallet] = useState<UserPrizeWalletSummary>({
+    availableBalanceNgn: 0,
     claimableNgn: 0,
     pendingWithdrawalNgn: 0,
+    totalDepositedNgn: 0,
     paidOutNgn: 0,
     totalWonNgn: 0,
     allocations: [],
     withdrawals: [],
+    transactions: [],
   });
   const [isLoading, setIsLoading] = useState(true);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [setupNeeded, setSetupNeeded] = useState(false);
   const [showWithdrawModal, setShowWithdrawModal] = useState(false);
+  const [showDepositModal, setShowDepositModal] = useState(false);
 
   const loadAll = useCallback(
     async (silent = false) => {
@@ -157,6 +164,16 @@ export const OpenHousePrizeHub: React.FC<OpenHousePrizeHubProps> = ({
       )
       .on(
         'postgres_changes',
+        { event: '*', schema: 'public', table: 'student_wallets' },
+        () => loadAll(true)
+      )
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'wallet_transactions' },
+        () => loadAll(true)
+      )
+      .on(
+        'postgres_changes',
         { event: '*', schema: 'public', table: 'prize_payout_allocations' },
         () => loadAll(true)
       )
@@ -174,121 +191,144 @@ export const OpenHousePrizeHub: React.FC<OpenHousePrizeHubProps> = ({
 
   return (
     <div className="space-y-6">
-      {/* Open House Cash Prize Hero Banner */}
-      <Card className="overflow-hidden border-amber-500/40 bg-gradient-to-br from-amber-500/15 via-emerald-500/10 to-background">
-        <CardContent className="p-5 sm:p-6">
+      {/* Personal Student Cash Wallet Card */}
+      <Card className="veno-card border-emerald-500/40 overflow-hidden">
+        <div className="bg-gradient-to-r from-emerald-500/15 via-veno-primary/10 to-amber-500/10 p-5 border-b border-border/60">
           <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
-            <div className="space-y-2">
-              <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-amber-500/20 text-amber-600 dark:text-amber-400 text-xs font-bold">
-                <ShieldCheck className="w-3.5 h-3.5" />
-                Verified Escrow Cash Prizes
+            <div className="space-y-1">
+              <div className="inline-flex items-center gap-1.5 text-xs font-bold text-emerald-600 dark:text-emerald-400">
+                <Wallet className="w-4 h-4" />
+                MY STUDENT CASH WALLET
               </div>
-              <h2 className="text-2xl font-extrabold flex items-center gap-2">
-                <Banknote className="w-7 h-7 text-emerald-500 shrink-0" />
-                Open House Money Prize Arena
-              </h2>
-              <p className="text-sm text-muted-foreground max-w-xl">
-                Hosts deposit real Naira prize pools via Flutterwave and configure payout splits (Winner Takes All, Top 2, Top 3, or Custom). Top finishers automatically receive claimable cash they can withdraw to any Nigerian bank!
+              <div className="text-3xl sm:text-4xl font-black tracking-tight text-foreground">
+                {formatNaira(wallet.availableBalanceNgn)}
+              </div>
+              <p className="text-xs text-muted-foreground">
+                Deposit funds to host instant prize rooms, receive cash winnings automatically, and withdraw to any Nigerian bank.
               </p>
             </div>
+
             <div className="flex flex-wrap gap-2 shrink-0">
+              <Button
+                onClick={() => setShowDepositModal(true)}
+                className="bg-veno-primary hover:bg-veno-primary/90 text-white font-semibold"
+              >
+                <PlusCircle className="w-4 h-4 mr-1.5" />
+                Deposit (₦)
+              </Button>
+              <Button
+                onClick={() => setShowWithdrawModal(true)}
+                disabled={wallet.availableBalanceNgn < 100}
+                className="bg-emerald-600 hover:bg-emerald-700 text-white font-semibold"
+              >
+                <ArrowUpRight className="w-4 h-4 mr-1.5" />
+                Withdraw
+              </Button>
               <Button
                 variant="outline"
                 size="icon"
                 onClick={() => loadAll(false)}
                 disabled={isRefreshing}
-                title="Refresh prize rooms"
+                title="Refresh wallet & rooms"
               >
                 <RefreshCw className={`w-4 h-4 ${isRefreshing ? 'animate-spin' : ''}`} />
               </Button>
-              <Button
-                onClick={onHostPrizeRoomClick}
-                className="bg-gradient-to-r from-amber-500 to-emerald-600 hover:from-amber-600 hover:to-emerald-700 text-white font-bold"
-              >
-                <Plus className="w-4 h-4 mr-1.5" />
-                Deposit & Host Prize Room
-              </Button>
             </div>
           </div>
-        </CardContent>
-      </Card>
 
-      {/* Winner Prize Wallet & Withdrawal Card */}
-      <Card className="veno-card border-emerald-500/30">
-        <CardHeader className="pb-3">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div>
-              <CardTitle className="flex items-center gap-2 text-lg">
-                <Wallet className="w-5 h-5 text-emerald-500" />
-                Your Cash Prize Wallet
-              </CardTitle>
-              <CardDescription>
-                Redeem your Open House quiz winnings directly to your Nigerian bank account.
-              </CardDescription>
-            </div>
-            <Button
-              onClick={() => setShowWithdrawModal(true)}
-              disabled={wallet.claimableNgn < 100}
-              className="bg-emerald-600 hover:bg-emerald-700 text-white shrink-0"
-            >
-              <ArrowUpRight className="w-4 h-4 mr-1.5" />
-              Request Withdrawal ({formatNaira(wallet.claimableNgn)})
-            </Button>
+          {/* Clear 10 min - 1 hr Withdrawal Notice */}
+          <div className="mt-4 p-2.5 rounded-lg bg-amber-500/15 border border-amber-500/35 text-xs text-amber-800 dark:text-amber-200 flex items-center gap-2">
+            <Clock className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" />
+            <span>
+              <strong>Withdrawal Notice:</strong> Withdrawals land in your Nigerian bank account between <strong>10 minutes and 1 hour</strong> after request.
+            </span>
           </div>
-        </CardHeader>
-        <CardContent className="space-y-4">
-          <div className="grid grid-cols-3 gap-3">
+        </div>
+
+        <CardContent className="p-5 space-y-5">
+          {/* Wallet Stats Grid */}
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
             <div className="p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/25 text-center">
-              <div className="text-xs text-muted-foreground">Claimable Cash</div>
-              <div className="text-lg sm:text-xl font-extrabold text-emerald-600 dark:text-emerald-400 mt-0.5">
-                {formatNaira(wallet.claimableNgn)}
+              <div className="text-xs text-muted-foreground">Available Balance</div>
+              <div className="text-base sm:text-lg font-extrabold text-emerald-600 dark:text-emerald-400 mt-0.5">
+                {formatNaira(wallet.availableBalanceNgn)}
               </div>
             </div>
             <div className="p-3 rounded-xl bg-amber-500/10 border border-amber-500/25 text-center">
               <div className="text-xs text-muted-foreground">Pending Payout</div>
-              <div className="text-lg sm:text-xl font-extrabold text-amber-600 dark:text-amber-400 mt-0.5">
+              <div className="text-base sm:text-lg font-extrabold text-amber-600 dark:text-amber-400 mt-0.5">
                 {formatNaira(wallet.pendingWithdrawalNgn)}
               </div>
             </div>
-            <div className="p-3 rounded-xl bg-muted/50 border text-center">
-              <div className="text-xs text-muted-foreground">Total Paid Out</div>
-              <div className="text-lg sm:text-xl font-extrabold mt-0.5">
+            <div className="p-3 rounded-xl bg-muted/40 border text-center">
+              <div className="text-xs text-muted-foreground">Total Won</div>
+              <div className="text-base sm:text-lg font-extrabold mt-0.5">
+                {formatNaira(wallet.totalWonNgn)}
+              </div>
+            </div>
+            <div className="p-3 rounded-xl bg-muted/40 border text-center">
+              <div className="text-xs text-muted-foreground">Total Withdrawn</div>
+              <div className="text-base sm:text-lg font-extrabold mt-0.5">
                 {formatNaira(wallet.paidOutNgn)}
               </div>
             </div>
           </div>
 
-          {/* Recent Won Prizes */}
-          {wallet.allocations.length > 0 && (
+          {/* Recent Wallet Transactions Ledger */}
+          {wallet.transactions.length > 0 && (
             <div className="space-y-2">
               <h4 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-                Your Prize Winnings
+                Wallet Activity
               </h4>
-              <div className="space-y-2 max-h-48 overflow-y-auto pr-1">
-                {wallet.allocations.map((alloc) => (
-                  <div
-                    key={alloc.id}
-                    className="flex items-center justify-between gap-2 p-2.5 rounded-lg border bg-muted/20 text-sm"
-                  >
-                    <div className="min-w-0">
-                      <div className="font-semibold truncate">
-                        {ordinalRank(alloc.rank)} Place — {alloc.room_title}
+              <div className="space-y-2 max-h-52 overflow-y-auto pr-1">
+                {wallet.transactions.slice(0, 12).map((tx) => {
+                  const isCredit = tx.direction === 'credit';
+                  return (
+                    <div
+                      key={tx.id}
+                      className="flex items-center justify-between gap-2 p-2.5 rounded-lg border bg-muted/20 text-sm"
+                    >
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <div
+                          className={`w-8 h-8 rounded-full flex items-center justify-center shrink-0 ${
+                            isCredit
+                              ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
+                              : 'bg-orange-500/15 text-orange-600 dark:text-orange-400'
+                          }`}
+                        >
+                          {isCredit ? (
+                            <ArrowDownLeft className="w-4 h-4" />
+                          ) : (
+                            <ArrowUpRight className="w-4 h-4" />
+                          )}
+                        </div>
+                        <div className="min-w-0">
+                          <div className="font-medium text-xs sm:text-sm truncate">
+                            {tx.description}
+                          </div>
+                          <div className="text-[11px] text-muted-foreground">
+                            {new Date(tx.created_at).toLocaleString()}
+                          </div>
+                        </div>
                       </div>
-                      <div className="text-xs text-muted-foreground">
-                        {alloc.room_subject ? `${alloc.room_subject} • ` : ''}
-                        {alloc.share_percent}% share • {new Date(alloc.created_at).toLocaleDateString()}
+                      <div className="text-right shrink-0">
+                        <div
+                          className={`font-bold text-sm ${
+                            isCredit
+                              ? 'text-emerald-600 dark:text-emerald-400'
+                              : 'text-foreground'
+                          }`}
+                        >
+                          {isCredit ? '+' : '-'}
+                          {formatNaira(tx.amount_ngn)}
+                        </div>
+                        <span className="text-[10px] capitalize text-muted-foreground">
+                          {tx.status}
+                        </span>
                       </div>
                     </div>
-                    <div className="text-right shrink-0">
-                      <div className="font-bold text-emerald-600 dark:text-emerald-400">
-                        +{formatNaira(alloc.amount_ngn)}
-                      </div>
-                      <Badge variant="outline" className="text-[10px] capitalize">
-                        {alloc.status.replace('_', ' ')}
-                      </Badge>
-                    </div>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             </div>
           )}
@@ -297,7 +337,7 @@ export const OpenHousePrizeHub: React.FC<OpenHousePrizeHubProps> = ({
           {wallet.withdrawals.length > 0 && (
             <div className="space-y-2 pt-2 border-t border-border/60">
               <h4 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-                Your Withdrawal Requests
+                Your Bank Withdrawal Requests
               </h4>
               <div className="space-y-2 max-h-56 overflow-y-auto pr-1">
                 {wallet.withdrawals.map((req) => (
@@ -306,7 +346,7 @@ export const OpenHousePrizeHub: React.FC<OpenHousePrizeHubProps> = ({
                     className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 p-3 rounded-lg border bg-card text-sm"
                   >
                     <div className="min-w-0">
-                      <div className="font-semibold flex items-center gap-2">
+                      <div className="font-semibold flex flex-wrap items-center gap-2">
                         <span>{formatNaira(req.amount_ngn)}</span>
                         <span className="text-xs font-normal text-muted-foreground">
                           → {req.bank_name} ({req.account_number})
@@ -315,6 +355,12 @@ export const OpenHousePrizeHub: React.FC<OpenHousePrizeHubProps> = ({
                       <div className="text-xs text-muted-foreground mt-0.5">
                         {req.account_name} • {new Date(req.created_at).toLocaleString()}
                       </div>
+                      {(req.status === 'pending' || req.status === 'processing') && (
+                        <div className="text-[11px] text-amber-600 dark:text-amber-400 mt-0.5 flex items-center gap-1">
+                          <Clock className="w-3 h-3" />
+                          Expected arrival: 10 mins – 1 hr
+                        </div>
+                      )}
                       {req.payout_reference && req.status === 'paid' && (
                         <div className="text-xs text-emerald-600 dark:text-emerald-400 mt-0.5 flex items-center gap-1">
                           <CheckCircle2 className="w-3.5 h-3.5" />
@@ -324,7 +370,7 @@ export const OpenHousePrizeHub: React.FC<OpenHousePrizeHubProps> = ({
                       {req.admin_note && req.status === 'rejected' && (
                         <div className="text-xs text-destructive mt-0.5 flex items-center gap-1">
                           <AlertCircle className="w-3.5 h-3.5" />
-                          Note: {req.admin_note} (amount refunded to claimable balance)
+                          Note: {req.admin_note} (refunded to wallet)
                         </div>
                       )}
                     </div>
@@ -344,6 +390,34 @@ export const OpenHousePrizeHub: React.FC<OpenHousePrizeHubProps> = ({
         </CardContent>
       </Card>
 
+      {/* Open House Cash Prize Hero Banner */}
+      <Card className="overflow-hidden border-amber-500/40 bg-gradient-to-br from-amber-500/15 via-emerald-500/10 to-background">
+        <CardContent className="p-5 sm:p-6">
+          <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+            <div className="space-y-1.5">
+              <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-amber-500/20 text-amber-600 dark:text-amber-400 text-xs font-bold">
+                <ShieldCheck className="w-3.5 h-3.5" />
+                Verified Escrow Cash Prizes
+              </div>
+              <h2 className="text-xl sm:text-2xl font-extrabold flex items-center gap-2">
+                <Banknote className="w-6 h-6 text-emerald-500 shrink-0" />
+                Open House Money Prize Arena
+              </h2>
+              <p className="text-sm text-muted-foreground max-w-xl">
+                Host a cash prize room using your wallet balance or direct Flutterwave deposit. Winners receive their share straight into their Cash Wallet automatically!
+              </p>
+            </div>
+            <Button
+              onClick={onHostPrizeRoomClick}
+              className="bg-gradient-to-r from-amber-500 to-emerald-600 hover:from-amber-600 hover:to-emerald-700 text-white font-bold shrink-0"
+            >
+              <Plus className="w-4 h-4 mr-1.5" />
+              Host Cash Prize Room
+            </Button>
+          </div>
+        </CardContent>
+      </Card>
+
       {/* Live Funded Cash Prize Rooms */}
       <Card className="veno-card">
         <CardHeader className="pb-3">
@@ -354,14 +428,17 @@ export const OpenHousePrizeHub: React.FC<OpenHousePrizeHubProps> = ({
               {prizeRooms.length} Live
             </Badge>
           </CardTitle>
+          <CardDescription>
+            Every room below has verified escrow funds locked and ready to pay out automatically when the match ends.
+          </CardDescription>
         </CardHeader>
         <CardContent>
           {setupNeeded ? (
             <div className="text-center py-8 px-4 rounded-xl border border-dashed border-amber-500/40 bg-amber-500/5">
               <Banknote className="w-10 h-10 mx-auto mb-2 text-amber-500" />
-              <h3 className="font-semibold mb-1">Prize Pool Database Setup Needed</h3>
+              <h3 className="font-semibold mb-1">Database Setup Needed</h3>
               <p className="text-sm text-muted-foreground max-w-md mx-auto">
-                Run the updated Supabase SQL script to activate Open House Cash Prize Pools and Winner Withdrawals.
+                Run the updated Supabase SQL script to activate Student Wallets and Open House Cash Prize Rooms.
               </p>
             </div>
           ) : isLoading ? (
@@ -375,7 +452,7 @@ export const OpenHousePrizeHub: React.FC<OpenHousePrizeHubProps> = ({
               <Trophy className="w-12 h-12 mx-auto mb-3 text-amber-500/80" />
               <h3 className="font-semibold text-base mb-1">No Funded Prize Rooms Active Right Now</h3>
               <p className="text-sm text-muted-foreground mb-4 max-w-sm mx-auto">
-                Sponsor the next Open House Cash Challenge! Deposit any prize from ₦500, set your payout split, and watch players compete live.
+                Sponsor the next Open House Cash Challenge from your Student Wallet or Flutterwave (from ₦500)!
               </p>
               <Button
                 onClick={onHostPrizeRoomClick}
@@ -424,7 +501,6 @@ export const OpenHousePrizeHub: React.FC<OpenHousePrizeHubProps> = ({
                         </Badge>
                       </div>
 
-                      {/* Payout Split Chips */}
                       <div className="flex flex-wrap gap-1.5">
                         {breakdown.map((tier) => (
                           <span
@@ -476,10 +552,16 @@ export const OpenHousePrizeHub: React.FC<OpenHousePrizeHubProps> = ({
         </CardContent>
       </Card>
 
+      <WalletDepositModal
+        isOpen={showDepositModal}
+        onClose={() => setShowDepositModal(false)}
+        currentBalanceNgn={wallet.availableBalanceNgn}
+      />
+
       <PrizeWithdrawalModal
         isOpen={showWithdrawModal}
         onClose={() => setShowWithdrawModal(false)}
-        claimableNgn={wallet.claimableNgn}
+        claimableNgn={wallet.availableBalanceNgn}
         onSuccess={() => loadAll(true)}
       />
     </div>

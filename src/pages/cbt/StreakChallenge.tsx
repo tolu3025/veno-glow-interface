@@ -1,7 +1,7 @@
 import React, { useState, useCallback, useEffect } from 'react';
 import { motion } from 'framer-motion';
-import { Flame, Trophy, Zap, ArrowLeft, Link, Coins, Gamepad2, Swords, Banknote } from 'lucide-react';
-import { useNavigate } from 'react-router-dom';
+import { Flame, Trophy, Zap, ArrowLeft, Link, Coins, Gamepad2, Swords, Banknote, Wallet } from 'lucide-react';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
@@ -23,14 +23,20 @@ import { HostJoinPrompt } from '@/components/challenge/HostJoinPrompt';
 import { CoinDisplay } from '@/components/coins/CoinDisplay';
 import { CoinHistoryModal } from '@/components/coins/CoinHistoryModal';
 import { CoinService, COIN_REWARDS } from '@/services/coinService';
+import { PrizeRoomService } from '@/services/prizeRoomService';
+import { formatNaira } from '@/types/challengeRoom';
 import { supabase } from '@/integrations/supabase/client';
 
 const StreakChallenge = () => {
   const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
   const { user } = useAuth();
   const { onlineUsers, isConnected } = useOnlineUsers();
   const { incomingChallenge, activeChallenge, setActiveChallenge, acceptChallenge, declineChallenge } = useChallengeSubscription();
   
+  const [activeTab, setActiveTab] = useState<string>(
+    searchParams.get('tab') === 'prize-house' ? 'prize-house' : 'open-rooms'
+  );
   const [showSetupModal, setShowSetupModal] = useState(false);
   const [showLinkModal, setShowLinkModal] = useState(false);
   const [showCreateRoomModal, setShowCreateRoomModal] = useState(false);
@@ -42,8 +48,9 @@ const StreakChallenge = () => {
   const [pendingJoinChallenge, setPendingJoinChallenge] = useState<Challenge | null>(null);
   const [showCoinHistory, setShowCoinHistory] = useState(false);
   const [coinBalance, setCoinBalance] = useState(0);
+  const [walletBalanceNgn, setWalletBalanceNgn] = useState(0);
 
-  // Fetch user stats and coin balance
+  // Fetch user stats, coin balance, and student cash wallet balance
   useEffect(() => {
     if (user) {
       supabase.from('user_challenge_stats').select('*').eq('user_id', user.id).single()
@@ -52,6 +59,7 @@ const StreakChallenge = () => {
         });
       
       CoinService.getCoinBalance().then(setCoinBalance);
+      PrizeRoomService.getAvailableWalletBalance(user.id).then(setWalletBalanceNgn);
     }
   }, [user]);
 
@@ -266,29 +274,42 @@ const StreakChallenge = () => {
           </p>
         </motion.div>
 
-        <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-8">
+        <div className="grid grid-cols-2 md:grid-cols-5 gap-3 sm:gap-4 mb-8">
           <Card className="veno-card p-4 text-center">
-            <Flame className="w-8 h-8 mx-auto mb-2 text-orange-500" />
-            <div className="text-2xl font-bold">{userStats.currentStreak}</div>
-            <div className="text-sm text-muted-foreground">Current Streak</div>
+            <Flame className="w-7 h-7 mx-auto mb-1.5 text-orange-500" />
+            <div className="text-xl sm:text-2xl font-bold">{userStats.currentStreak}</div>
+            <div className="text-xs sm:text-sm text-muted-foreground">Streak</div>
           </Card>
           <Card className="veno-card p-4 text-center">
-            <Trophy className="w-8 h-8 mx-auto mb-2 text-yellow-500" />
-            <div className="text-2xl font-bold">{userStats.highestStreak}</div>
-            <div className="text-sm text-muted-foreground">Best Streak</div>
+            <Trophy className="w-7 h-7 mx-auto mb-1.5 text-yellow-500" />
+            <div className="text-xl sm:text-2xl font-bold">{userStats.highestStreak}</div>
+            <div className="text-xs sm:text-sm text-muted-foreground">Best Streak</div>
           </Card>
           <Card className="veno-card p-4 text-center">
-            <Zap className="w-8 h-8 mx-auto mb-2 text-veno-primary" />
-            <div className="text-2xl font-bold">{userStats.totalWins}</div>
-            <div className="text-sm text-muted-foreground">Total Wins</div>
+            <Zap className="w-7 h-7 mx-auto mb-1.5 text-veno-primary" />
+            <div className="text-xl sm:text-2xl font-bold">{userStats.totalWins}</div>
+            <div className="text-xs sm:text-sm text-muted-foreground">Wins</div>
           </Card>
           <Card 
             className="veno-card p-4 text-center cursor-pointer hover:bg-amber-500/5 transition-colors"
             onClick={() => setShowCoinHistory(true)}
           >
-            <Coins className="w-8 h-8 mx-auto mb-2 text-amber-500" />
-            <div className="text-2xl font-bold text-amber-500">{coinBalance}</div>
-            <div className="text-sm text-muted-foreground">Coins</div>
+            <Coins className="w-7 h-7 mx-auto mb-1.5 text-amber-500" />
+            <div className="text-xl sm:text-2xl font-bold text-amber-500">{coinBalance}</div>
+            <div className="text-xs sm:text-sm text-muted-foreground">Coins</div>
+          </Card>
+          <Card
+            className="veno-card p-4 text-center cursor-pointer border-emerald-500/40 bg-emerald-500/5 hover:bg-emerald-500/10 transition-colors col-span-2 md:col-span-1"
+            onClick={() => {
+              setActiveTab('prize-house');
+              setSearchParams({ tab: 'prize-house' });
+            }}
+          >
+            <Wallet className="w-7 h-7 mx-auto mb-1.5 text-emerald-500" />
+            <div className="text-xl sm:text-2xl font-bold text-emerald-600 dark:text-emerald-400">
+              {formatNaira(walletBalanceNgn)}
+            </div>
+            <div className="text-xs sm:text-sm text-muted-foreground">Cash Wallet</div>
           </Card>
         </div>
 
@@ -297,7 +318,15 @@ const StreakChallenge = () => {
           <PendingChallenges onChallengeAccepted={handleLinkChallengeAccepted} />
         </div>
 
-        <Tabs defaultValue="open-rooms" className="space-y-6">
+        <Tabs
+          value={activeTab}
+          onValueChange={(val) => {
+            setActiveTab(val);
+            if (val === 'prize-house') setSearchParams({ tab: 'prize-house' });
+            else setSearchParams({});
+          }}
+          className="space-y-6"
+        >
           <TabsList className="grid w-full grid-cols-3 h-auto p-1">
             <TabsTrigger value="open-rooms" className="flex items-center gap-1.5 py-2 text-xs sm:text-sm">
               <Gamepad2 className="w-4 h-4 shrink-0" />
@@ -305,10 +334,10 @@ const StreakChallenge = () => {
             </TabsTrigger>
             <TabsTrigger
               value="prize-house"
-              className="flex items-center gap-1.5 py-2 text-xs sm:text-sm data-[state=active]:bg-amber-500/15 data-[state=active]:text-amber-600 dark:data-[state=active]:text-amber-400"
+              className="flex items-center gap-1.5 py-2 text-xs sm:text-sm data-[state=active]:bg-emerald-500/15 data-[state=active]:text-emerald-600 dark:data-[state=active]:text-emerald-400"
             >
-              <Banknote className="w-4 h-4 shrink-0" />
-              <span>Cash Prizes</span>
+              <Wallet className="w-4 h-4 shrink-0" />
+              <span>Wallet &amp; Prizes</span>
             </TabsTrigger>
             <TabsTrigger value="duels" className="flex items-center gap-1.5 py-2 text-xs sm:text-sm">
               <Swords className="w-4 h-4 shrink-0" />

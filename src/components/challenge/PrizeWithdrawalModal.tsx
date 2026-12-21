@@ -1,5 +1,5 @@
-import React, { useState } from 'react';
-import { Wallet, Landmark, Loader2, CheckCircle2, AlertCircle } from 'lucide-react';
+import React, { useState, useEffect } from 'react';
+import { Wallet, Landmark, Loader2, CheckCircle2, AlertCircle, Clock } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
@@ -38,16 +38,25 @@ export const PrizeWithdrawalModal: React.FC<PrizeWithdrawalModalProps> = ({
 }) => {
   const { user } = useAuth();
 
+  const [amountInput, setAmountInput] = useState(String(claimableNgn || 0));
   const [bankName, setBankName] = useState('OPay');
   const [customBank, setCustomBank] = useState('');
   const [accountNumber, setAccountNumber] = useState('');
   const [accountName, setAccountName] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
 
+  useEffect(() => {
+    if (isOpen) {
+      setAmountInput(claimableNgn > 0 ? String(claimableNgn) : '');
+    }
+  }, [isOpen, claimableNgn]);
+
+  const requestedAmount = Math.floor(parseInt(amountInput.replace(/\D/g, ''), 10) || 0);
   const resolvedBank = bankName === 'Other Nigerian Bank' ? customBank.trim() : bankName;
   const digitsOnly = accountNumber.replace(/\D/g, '');
   const isValid =
-    claimableNgn >= 100 &&
+    requestedAmount >= 100 &&
+    requestedAmount <= claimableNgn &&
     resolvedBank.length >= 2 &&
     digitsOnly.length === 10 &&
     accountName.trim().length >= 3;
@@ -62,9 +71,10 @@ export const PrizeWithdrawalModal: React.FC<PrizeWithdrawalModalProps> = ({
         user.user_metadata?.full_name ||
         user.user_metadata?.name ||
         user.email?.split('@')[0] ||
-        'Winner';
+        'Student';
 
       await PrizeRoomService.requestWithdrawal({
+        amountNgn: requestedAmount,
         bankName: resolvedBank,
         accountNumber: digitsOnly,
         accountName: accountName.trim(),
@@ -74,7 +84,7 @@ export const PrizeWithdrawalModal: React.FC<PrizeWithdrawalModalProps> = ({
 
       toast({
         title: 'Withdrawal Request Submitted!',
-        description: `Your ${formatNaira(claimableNgn)} payout request has been sent to Veno Admin for bank transfer.`,
+        description: `${formatNaira(requestedAmount)} to ${resolvedBank} (${digitsOnly}). Your withdrawal will land within 10 mins to 1 hr.`,
       });
 
       setAccountNumber('');
@@ -94,35 +104,81 @@ export const PrizeWithdrawalModal: React.FC<PrizeWithdrawalModalProps> = ({
 
   return (
     <Dialog open={isOpen} onOpenChange={(open) => !open && !isSubmitting && onClose()}>
-      <DialogContent className="sm:max-w-md">
+      <DialogContent className="sm:max-w-md max-h-[90vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2 text-lg">
             <Wallet className="w-5 h-5 text-emerald-500" />
-            Request Cash Prize Withdrawal
+            Withdraw from Student Wallet
           </DialogTitle>
           <DialogDescription>
-            Enter your Nigerian bank details. Veno Admin reviews and sends your winnings directly to your bank account.
+            Enter your Nigerian bank details to withdraw funds from your Veno Cash Wallet.
           </DialogDescription>
         </DialogHeader>
 
         <form onSubmit={handleSubmit} className="space-y-4 py-2">
-          {/* Amount Summary */}
-          <div className="p-4 rounded-xl bg-emerald-500/10 border border-emerald-500/30 flex items-center justify-between">
+          {/* Payout Delivery Time Notice */}
+          <div className="p-3 rounded-xl bg-amber-500/15 border border-amber-500/40 text-xs text-amber-800 dark:text-amber-200 flex items-start gap-2.5">
+            <Clock className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
             <div>
-              <p className="text-xs text-muted-foreground font-medium">Available to Withdraw</p>
+              <p className="font-bold">Withdrawal Notice</p>
+              <p className="mt-0.5">
+                Your bank transfer will land between <strong>10 minutes and 1 hour</strong> after submitting your request.
+              </p>
+            </div>
+          </div>
+
+          {/* Available Balance */}
+          <div className="p-3.5 rounded-xl bg-emerald-500/10 border border-emerald-500/30 flex items-center justify-between">
+            <div>
+              <p className="text-xs text-muted-foreground font-medium">Available Wallet Balance</p>
               <p className="text-2xl font-extrabold text-emerald-600 dark:text-emerald-400">
                 {formatNaira(claimableNgn)}
               </p>
             </div>
-            <CheckCircle2 className="w-8 h-8 text-emerald-500 shrink-0" />
+            <CheckCircle2 className="w-7 h-7 text-emerald-500 shrink-0" />
           </div>
 
           {claimableNgn < 100 && (
-            <div className="p-3 rounded-lg bg-amber-500/10 border border-amber-500/30 text-xs text-amber-600 dark:text-amber-400 flex items-center gap-2">
+            <div className="p-3 rounded-lg bg-destructive/10 border border-destructive/30 text-xs text-destructive flex items-center gap-2">
               <AlertCircle className="w-4 h-4 shrink-0" />
-              Minimum withdrawal amount is ₦100. Win an Open House Prize Room to earn claimable cash!
+              Minimum withdrawal amount is ₦100. Deposit funds or win an Open House Prize Room first.
             </div>
           )}
+
+          {/* Withdrawal Amount */}
+          <div className="space-y-1.5">
+            <div className="flex items-center justify-between">
+              <Label htmlFor="withdraw-amount">Amount to Withdraw (Min ₦100)</Label>
+              {claimableNgn >= 100 && (
+                <button
+                  type="button"
+                  onClick={() => setAmountInput(String(claimableNgn))}
+                  className="text-xs font-semibold text-veno-primary hover:underline"
+                >
+                  Withdraw All ({formatNaira(claimableNgn)})
+                </button>
+              )}
+            </div>
+            <div className="relative">
+              <span className="absolute left-3 top-1/2 -translate-y-1/2 font-bold text-emerald-600 dark:text-emerald-400">
+                ₦
+              </span>
+              <Input
+                id="withdraw-amount"
+                inputMode="numeric"
+                value={amountInput}
+                onChange={(e) => setAmountInput(e.target.value.replace(/\D/g, ''))}
+                placeholder="1000"
+                className="pl-8 font-bold"
+                required
+              />
+            </div>
+            {requestedAmount > claimableNgn && (
+              <p className="text-xs text-destructive">
+                Amount exceeds your available wallet balance ({formatNaira(claimableNgn)}).
+              </p>
+            )}
+          </div>
 
           {/* Bank Name */}
           <div className="space-y-1.5">
@@ -201,7 +257,7 @@ export const PrizeWithdrawalModal: React.FC<PrizeWithdrawalModalProps> = ({
               ) : (
                 <>
                   <Wallet className="w-4 h-4 mr-2" />
-                  Request {formatNaira(claimableNgn)}
+                  Withdraw {formatNaira(requestedAmount)}
                 </>
               )}
             </Button>

@@ -13,6 +13,7 @@ import {
   Banknote,
   ShieldCheck,
   Trophy,
+  Wallet,
 } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { Button } from '@/components/ui/button';
@@ -101,6 +102,8 @@ export const CreateRoomModal: React.FC<CreateRoomModalProps> = ({
   const [distributionMode, setDistributionMode] = useState<PrizeDistributionMode>('top_3');
   const [customSplits, setCustomSplits] = useState<[string, string, string]>(['60', '25', '15']);
   const [minPlayers, setMinPlayers] = useState<number>(2);
+  const [walletBalanceNgn, setWalletBalanceNgn] = useState<number>(0);
+  const [fundingSource, setFundingSource] = useState<'wallet' | 'flutterwave'>('flutterwave');
 
   const [isCreating, setIsCreating] = useState(false);
 
@@ -108,13 +111,27 @@ export const CreateRoomModal: React.FC<CreateRoomModalProps> = ({
     if (isOpen) {
       setEnablePrizePool(defaultEnablePrize);
       if (defaultSubject) setSubjectInput(defaultSubject);
+      if (user) {
+        PrizeRoomService.getAvailableWalletBalance(user.id).then((bal) => {
+          setWalletBalanceNgn(bal);
+        });
+      }
     }
-  }, [isOpen, defaultEnablePrize, defaultSubject]);
+  }, [isOpen, defaultEnablePrize, defaultSubject, user]);
 
   const selectedDurationMeta =
     DURATION_OPTIONS.find((d) => d.value === durationSeconds) || DURATION_OPTIONS[1];
 
   const prizeAmountNgn = Math.max(0, parseInt(prizeAmountInput.replace(/\D/g, ''), 10) || 0);
+  const canPayFromWallet = walletBalanceNgn >= prizeAmountNgn && prizeAmountNgn >= 500;
+
+  useEffect(() => {
+    if (canPayFromWallet) {
+      setFundingSource('wallet');
+    } else {
+      setFundingSource('flutterwave');
+    }
+  }, [canPayFromWallet]);
 
   const resolvedSplits = useMemo(() => {
     if (distributionMode === 'winner_takes_all') return [100];
@@ -230,6 +247,17 @@ export const CreateRoomModal: React.FC<CreateRoomModalProps> = ({
       if (joinError) throw joinError;
 
       if (enablePrizePool) {
+        if (fundingSource === 'wallet' && canPayFromWallet) {
+          await PrizeRoomService.fundPrizeRoomFromWallet(room.id);
+          toast({
+            title: 'Prize Room Funded from Wallet!',
+            description: `${formatNaira(prizeAmountNgn)} locked in escrow. Room ${roomCode} is now LIVE!`,
+          });
+          onClose();
+          navigate(`/cbt/room/${roomCode}`);
+          return;
+        }
+
         toast({
           title: 'Opening Flutterwave Deposit...',
           description: `Complete your ${formatNaira(prizeAmountNgn)} deposit to unlock room ${roomCode} live!`,
@@ -238,7 +266,6 @@ export const CreateRoomModal: React.FC<CreateRoomModalProps> = ({
         try {
           await PrizeRoomService.initiatePrizeDeposit(room.id);
           onClose();
-          // Also navigate to the room so if Chrome Custom Tab closes, host is already in their lobby
           navigate(`/cbt/room/${roomCode}`);
         } catch (depositErr: any) {
           console.error('Deposit initiation failed, routing host to room lobby to retry:', depositErr);
@@ -441,6 +468,48 @@ export const CreateRoomModal: React.FC<CreateRoomModalProps> = ({
                     </div>
                   </div>
                 )}
+
+                {/* Funding Source Selector (Wallet vs Flutterwave) */}
+                <div className="space-y-1.5">
+                  <label className="text-xs font-semibold uppercase tracking-wider text-muted-foreground flex items-center justify-between">
+                    <span className="flex items-center gap-1">
+                      <Wallet className="w-3.5 h-3.5 text-emerald-500" />
+                      Funding Source
+                    </span>
+                    <span className="text-emerald-600 dark:text-emerald-400">
+                      Wallet: {formatNaira(walletBalanceNgn)}
+                    </span>
+                  </label>
+                  <div className="grid grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      disabled={!canPayFromWallet}
+                      onClick={() => setFundingSource('wallet')}
+                      className={`p-2 rounded-lg border-2 text-left text-xs transition-all ${
+                        fundingSource === 'wallet' && canPayFromWallet
+                          ? 'border-emerald-500 bg-emerald-500/15 font-semibold'
+                          : 'border-border bg-background opacity-70'
+                      }`}
+                    >
+                      <div className="font-semibold">Student Wallet</div>
+                      <div className="text-[11px] text-muted-foreground">
+                        {canPayFromWallet ? 'Instant 1-tap escrow' : 'Top up wallet first'}
+                      </div>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setFundingSource('flutterwave')}
+                      className={`p-2 rounded-lg border-2 text-left text-xs transition-all ${
+                        fundingSource === 'flutterwave'
+                          ? 'border-amber-500 bg-amber-500/15 font-semibold'
+                          : 'border-border bg-background'
+                      }`}
+                    >
+                      <div className="font-semibold">Flutterwave Direct</div>
+                      <div className="text-[11px] text-muted-foreground">Card / Transfer / USSD</div>
+                    </button>
+                  </div>
+                </div>
 
                 {/* Minimum Players to Unlock Payout */}
                 <div className="flex items-center justify-between gap-2 text-xs">
@@ -659,8 +728,14 @@ export const CreateRoomModal: React.FC<CreateRoomModalProps> = ({
                 </>
               ) : enablePrizePool ? (
                 <>
-                  <Banknote className="w-4 h-4 mr-2" />
-                  Deposit {formatNaira(prizeAmountNgn)} & Launch
+                  {fundingSource === 'wallet' && canPayFromWallet ? (
+                    <Wallet className="w-4 h-4 mr-2" />
+                  ) : (
+                    <Banknote className="w-4 h-4 mr-2" />
+                  )}
+                  {fundingSource === 'wallet' && canPayFromWallet
+                    ? `Pay ${formatNaira(prizeAmountNgn)} from Wallet`
+                    : `Deposit ${formatNaira(prizeAmountNgn)} & Launch`}
                 </>
               ) : (
                 <>

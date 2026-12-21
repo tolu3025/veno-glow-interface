@@ -3,20 +3,50 @@ import { BillingService } from '@/services/billingService';
 import {
   PrizePayoutAllocation,
   PrizeWithdrawalRequest,
+  StudentWallet,
+  WalletTransaction,
 } from '@/types/challengeRoom';
 
 export interface UserPrizeWalletSummary {
+  availableBalanceNgn: number;
   claimableNgn: number;
   pendingWithdrawalNgn: number;
+  totalDepositedNgn: number;
   paidOutNgn: number;
   totalWonNgn: number;
   allocations: PrizePayoutAllocation[];
   withdrawals: PrizeWithdrawalRequest[];
+  transactions: WalletTransaction[];
 }
 
 export class PrizeRoomService {
   /**
-   * Starts Flutterwave checkout to deposit a host's Open House cash prize pool into escrow.
+   * Starts Flutterwave checkout to top up a student's personal Cash Wallet.
+   */
+  static async initiateWalletDeposit(amountNgn: number): Promise<{ link: string; txRef: string }> {
+    const frontendUrl = BillingService.getPaymentFrontendUrl();
+
+    const { data, error } = await supabase.functions.invoke('fund-student-wallet', {
+      body: {
+        amountNgn: Math.floor(amountNgn),
+        frontendUrl,
+      },
+    });
+
+    if (error) {
+      throw new Error(error.message || 'Failed to initiate wallet deposit');
+    }
+
+    if (!data?.success || !data?.link) {
+      throw new Error(data?.error || 'Could not create Flutterwave deposit link');
+    }
+
+    await BillingService.openPaymentCheckout(data.link);
+    return { link: data.link, txRef: data.txRef };
+  }
+
+  /**
+   * Starts Flutterwave checkout to deposit a host's Open House cash prize pool directly into escrow.
    */
   static async initiatePrizeDeposit(roomId: string): Promise<{ link: string; txRef: string }> {
     const frontendUrl = BillingService.getPaymentFrontendUrl();
@@ -41,28 +71,68 @@ export class PrizeRoomService {
   }
 
   /**
-   * Fetches all prize winnings and withdrawal history for the signed-in user.
+   * Funds an Open House Prize Room instantly using the host's Student Wallet balance.
+   */
+  static async fundPrizeRoomFromWallet(
+    roomId: string
+  ): Promise<{ success: boolean; room_code: string; available_balance_ngn: number }> {
+    const { data, error } = await (supabase as any).rpc('fund_prize_room_from_wallet', {
+      p_room_id: roomId,
+    });
+
+    if (error) {
+      throw new Error(error.message || 'Could not fund prize room from wallet');
+    }
+
+    return data;
+  }
+
+  /**
+   * Quick helper to fetch the user's current available Naira balance.
+   */
+  static async getAvailableWalletBalance(userId: string): Promise<number> {
+    const { data, error } = await (supabase as any)
+      .from('student_wallets')
+      .select('available_balance_ngn')
+      .eq('user_id', userId)
+      .maybeSingle();
+
+    if (error || !data) return 0;
+    return Number(data.available_balance_ngn || 0);
+  }
+
+  /**
+   * Fetches the student's Cash Wallet balance, transaction ledger, prize winnings, and withdrawal history.
    */
   static async getMyPrizeWallet(userId: string): Promise<UserPrizeWalletSummary> {
-    const [{ data: allocRows, error: allocErr }, { data: withdrawRows, error: withdrawErr }] =
-      await Promise.all([
-        (supabase as any)
-          .from('prize_payout_allocations')
-          .select('*')
-          .eq('user_id', userId)
-          .order('created_at', { ascending: false }),
-        (supabase as any)
-          .from('prize_withdrawal_requests')
-          .select('*')
-          .eq('user_id', userId)
-          .order('created_at', { ascending: false }),
-      ]);
+    const [walletRes, txRes, allocRes, withdrawRes] = await Promise.all([
+      (supabase as any)
+        .from('student_wallets')
+        .select('*')
+        .eq('user_id', userId)
+        .maybeSingle(),
+      (supabase as any)
+        .from('wallet_transactions')
+        .select('*')
+        .eq('user_id', userId)
+        .order('created_at', { ascending: false })
+        .limit(40),
+      (supabase as any)
+        .from('prize_payout_allocations')
+        .select('*')
+        .eq('user_id', userId)
+        .order('created_at', { ascending: false }),
+      (supabase as any)
+        .from('prize_withdrawal_requests')
+        .select('*')
+        .eq('user_id', userId)
+        .order('created_at', { ascending: false }),
+    ]);
 
-    if (allocErr) throw allocErr;
-    if (withdrawErr) throw withdrawErr;
-
-    const rawAllocations = (allocRows || []) as PrizePayoutAllocation[];
-    const withdrawals = (withdrawRows || []) as PrizeWithdrawalRequest[];
+    const walletRow = (walletRes.data || null) as StudentWallet | null;
+    const transactions = (txRes.data || []) as WalletTransaction[];
+    const rawAllocations = (allocRes.data || []) as PrizePayoutAllocation[];
+    const withdrawals = (withdrawRes.data || []) as PrizeWithdrawalRequest[];
 
     // Enrich allocations with room title/code/subject
     let enrichedAllocations = rawAllocations;
@@ -87,49 +157,84 @@ export class PrizeRoomService {
       });
     }
 
-    const claimableNgn = enrichedAllocations
+    const legacyClaimableNgn = enrichedAllocations
       .filter((a) => a.status === 'claimable')
       .reduce((sum, a) => sum + Number(a.amount_ngn || 0), 0);
 
-    const pendingWithdrawalNgn = withdrawals
-      .filter((w) => w.status === 'pending' || w.status === 'processing')
-      .reduce((sum, w) => sum + Number(w.amount_ngn || 0), 0);
+    const pendingWithdrawalNgn = walletRow
+      ? Number(walletRow.pending_withdrawal_ngn || 0)
+      : withdrawals
+          .filter((w) => w.status === 'pending' || w.status === 'processing')
+          .reduce((sum, w) => sum + Number(w.amount_ngn || 0), 0);
 
-    const paidOutNgn = withdrawals
-      .filter((w) => w.status === 'paid')
-      .reduce((sum, w) => sum + Number(w.amount_ngn || 0), 0);
+    const paidOutNgn = walletRow
+      ? Number(walletRow.total_withdrawn_ngn || 0)
+      : withdrawals
+          .filter((w) => w.status === 'paid')
+          .reduce((sum, w) => sum + Number(w.amount_ngn || 0), 0);
 
-    const totalWonNgn = enrichedAllocations
-      .filter((a) => a.status !== 'cancelled')
-      .reduce((sum, a) => sum + Number(a.amount_ngn || 0), 0);
+    const totalWonNgn = walletRow
+      ? Number(walletRow.total_won_ngn || 0)
+      : enrichedAllocations
+          .filter((a) => a.status !== 'cancelled')
+          .reduce((sum, a) => sum + Number(a.amount_ngn || 0), 0);
+
+    const availableBalanceNgn = walletRow
+      ? Number(walletRow.available_balance_ngn || 0)
+      : legacyClaimableNgn;
+
+    const totalDepositedNgn = walletRow ? Number(walletRow.total_deposited_ngn || 0) : 0;
 
     return {
-      claimableNgn,
+      availableBalanceNgn,
+      claimableNgn: availableBalanceNgn,
       pendingWithdrawalNgn,
+      totalDepositedNgn,
       paidOutNgn,
       totalWonNgn,
       allocations: enrichedAllocations,
       withdrawals,
+      transactions,
     };
   }
 
   /**
-   * Atomically locks the winner's claimable prize allocations and creates a bank withdrawal request.
+   * Atomically deducts requested amount from student's Cash Wallet and submits bank withdrawal request.
    */
   static async requestWithdrawal(params: {
+    amountNgn: number;
     bankName: string;
     accountNumber: string;
     accountName: string;
     userEmail?: string | null;
     userName?: string | null;
   }): Promise<PrizeWithdrawalRequest> {
-    const { data, error } = await (supabase as any).rpc('request_prize_withdrawal', {
+    let data: any;
+    let error: any;
+
+    const res = await (supabase as any).rpc('request_wallet_withdrawal', {
+      p_amount_ngn: Math.floor(params.amountNgn),
       p_bank_name: params.bankName,
       p_account_number: params.accountNumber,
       p_account_name: params.accountName,
       p_user_email: params.userEmail || null,
       p_user_name: params.userName || null,
     });
+    data = res.data;
+    error = res.error;
+
+    // Graceful fallback if only the older prize-only RPC exists
+    if (error && String(error.message || '').includes('request_wallet_withdrawal')) {
+      const fallback = await (supabase as any).rpc('request_prize_withdrawal', {
+        p_bank_name: params.bankName,
+        p_account_number: params.accountNumber,
+        p_account_name: params.accountName,
+        p_user_email: params.userEmail || null,
+        p_user_name: params.userName || null,
+      });
+      data = fallback.data;
+      error = fallback.error;
+    }
 
     if (error) {
       throw new Error(error.message || 'Could not submit withdrawal request');
@@ -156,7 +261,7 @@ export class PrizeRoomService {
   }
 
   /**
-   * Admin: fetches all winner withdrawal requests across the platform.
+   * Admin: fetches all withdrawal requests across the platform.
    */
   static async getAllWithdrawalsForAdmin(): Promise<PrizeWithdrawalRequest[]> {
     const { data, error } = await (supabase as any)

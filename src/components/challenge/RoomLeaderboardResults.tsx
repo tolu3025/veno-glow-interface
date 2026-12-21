@@ -27,6 +27,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Avatar, AvatarFallback } from '@/components/ui/avatar';
 import { CoinService, COIN_REWARDS } from '@/services/coinService';
+import { PrizeRoomService } from '@/services/prizeRoomService';
 import { supabase } from '@/integrations/supabase/client';
 import { PrizeWithdrawalModal } from '@/components/challenge/PrizeWithdrawalModal';
 import {
@@ -79,26 +80,31 @@ export const RoomLeaderboardResults: React.FC<RoomLeaderboardResultsProps> = ({
     if (!room.has_prize_pool) return;
 
     const loadPrizes = async () => {
-      const [{ data: roomAllocs }, { data: myClaimable }] = await Promise.all([
+      const [{ data: roomAllocs }, walletBal] = await Promise.all([
         (supabase as any)
           .from('prize_payout_allocations')
           .select('*')
           .eq('room_id', room.id)
           .order('rank', { ascending: true }),
-        (supabase as any)
-          .from('prize_payout_allocations')
-          .select('amount_ngn')
-          .eq('user_id', currentUserId)
-          .eq('status', 'claimable'),
+        PrizeRoomService.getAvailableWalletBalance(currentUserId),
       ]);
 
       if (Array.isArray(roomAllocs)) {
         setAllocations(roomAllocs as PrizePayoutAllocation[]);
       }
-      if (Array.isArray(myClaimable)) {
-        setClaimableWalletNgn(
-          myClaimable.reduce((s: number, r: any) => s + Number(r.amount_ngn || 0), 0)
-        );
+      if (walletBal > 0) {
+        setClaimableWalletNgn(walletBal);
+      } else {
+        const { data: myClaimable } = await (supabase as any)
+          .from('prize_payout_allocations')
+          .select('amount_ngn')
+          .eq('user_id', currentUserId)
+          .eq('status', 'claimable');
+        if (Array.isArray(myClaimable)) {
+          setClaimableWalletNgn(
+            myClaimable.reduce((s: number, r: any) => s + Number(r.amount_ngn || 0), 0)
+          );
+        }
       }
     };
 
@@ -219,9 +225,9 @@ export const RoomLeaderboardResults: React.FC<RoomLeaderboardResultsProps> = ({
               </h3>
               <p className="text-xs text-muted-foreground">
                 {myPrizeAllocation.status === 'claimable'
-                  ? 'Your winnings have been added to your Cash Prize Wallet. Request a bank withdrawal now!'
+                  ? 'Credited directly to your Student Cash Wallet! Withdrawals land in your bank account within 10 mins to 1 hr.'
                   : myPrizeAllocation.status === 'withdrawal_requested'
-                    ? 'Your withdrawal request is pending review by Veno Admin.'
+                    ? 'Your withdrawal request is being processed (lands between 10 mins and 1 hr).'
                     : 'Your prize has been paid out!'}
               </p>
             </div>
