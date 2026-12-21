@@ -7,7 +7,7 @@ import { Link, useNavigate, useLocation } from "react-router-dom";
 import { useAuth } from "@/providers/AuthProvider";
 import { VenoLogo } from "@/components/ui/logo";
 import { useTheme } from "@/providers/ThemeProvider";
-import { LogOut, LogIn, Moon, Sun, UserCircle, Home, BookOpen, Trophy, Settings, User, LayoutDashboard, FileText, Library } from "lucide-react";
+import { LogOut, LogIn, Moon, Sun, UserCircle, Home, BookOpen, Trophy, Settings, User, LayoutDashboard, FileText, Library, Wifi, Flame } from "lucide-react";
 import { toast } from "sonner";
 import { Avatar, AvatarImage, AvatarFallback } from "@/components/ui/avatar";
 
@@ -60,6 +60,17 @@ const MobileMenu = ({ mainLinks }: MobileMenuProps) => {
       name: 'Offline Library',
       path: '/cbt/library',
       icon: Library
+    },
+    {
+      name: 'Data Rewards',
+      path: '/cbt/data-rewards',
+      icon: Wifi
+    },
+    {
+      name: 'Streak Challenge',
+      path: '/cbt/streak-challenge',
+      icon: Flame,
+      requiresAuth: true
     },
     {
       name: 'Settings',

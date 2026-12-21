@@ -2,7 +2,7 @@
 import React, { useState, useEffect } from 'react';
 import { useNavigate, useSearchParams, useLocation } from 'react-router-dom';
 import { supabase } from '@/integrations/supabase/client';
-import { signInWithGoogle } from '@/utils/nativeAuth';
+import { getAuthRedirectUrl, signInWithGoogle } from '@/utils/nativeAuth';
 import { toast } from 'sonner';
 import { useAuth } from '@/providers/AuthProvider';
 import { Button } from '@/components/ui/button';
@@ -86,7 +86,7 @@ const AuthPage: React.FC<AuthPageProps> = ({ initialMode = 'login' }) => {
     setLoading(true);
 
     try {
-      const redirectUrl = `${window.location.origin}/auth?mode=reset`;
+      const redirectUrl = getAuthRedirectUrl('/auth?mode=reset');
       
       const { error } = await supabase.auth.resetPasswordForEmail(email, {
         redirectTo: redirectUrl,
@@ -120,7 +120,7 @@ const AuthPage: React.FC<AuthPageProps> = ({ initialMode = 'login' }) => {
           return;
         }
 
-        const redirectUrl = `${window.location.origin}${returnTo}`;
+        const redirectUrl = getAuthRedirectUrl(returnTo);
         console.log('Sign up redirect URL:', redirectUrl);
         
         const { data, error } = await supabase.auth.signUp({

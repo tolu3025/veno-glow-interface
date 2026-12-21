@@ -1,0 +1,153 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Returning to Veno...</title>
+  <style>
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+      margin: 0;
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: #0d1f15;
+      color: #f9fafb;
+      padding: 20px;
+      box-sizing: border-box;
+    }
+    .card {
+      width: 100%;
+      max-width: 400px;
+      background: #142b1e;
+      border: 1px solid rgba(34, 197, 94, 0.25);
+      border-radius: 18px;
+      padding: 28px 24px;
+      text-align: center;
+      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.35);
+    }
+    .logo {
+      width: 64px;
+      height: 64px;
+      border-radius: 16px;
+      background: #ffffff;
+      padding: 8px;
+      margin: 0 auto 16px;
+      display: block;
+      object-fit: contain;
+    }
+    h1 {
+      font-size: 1.35rem;
+      margin: 0 0 8px;
+    }
+    p {
+      font-size: 0.92rem;
+      color: #cbd5e1;
+      margin: 0 0 22px;
+      line-height: 1.5;
+    }
+    .btn {
+      display: inline-block;
+      width: 100%;
+      box-sizing: border-box;
+      background: #16a34a;
+      color: #ffffff;
+      text-decoration: none;
+      font-weight: 600;
+      font-size: 1rem;
+      padding: 14px 20px;
+      border-radius: 12px;
+      border: none;
+      cursor: pointer;
+    }
+    .btn:active {
+      background: #15803d;
+    }
+    .hint {
+      font-size: 0.78rem;
+      color: #94a3b8;
+      margin-top: 14px;
+    }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <img src="/veno-logo.png" alt="Veno" class="logo" />
+    <h1 id="title">Returning to Veno...</h1>
+    <p id="desc">Completing your sign-in and taking you back to the Veno app.</p>
+    <a id="open-btn" class="btn" href="com.ng.venobot.app://auth-callback" style="display:none;">
+      Open Veno App
+    </a>
+    <p id="hint" class="hint" style="display:none;">
+      Tap the button above if Veno didn&rsquo;t open automatically.
+    </p>
+  </div>
+
+  <script>
+    (function () {
+      var SUPABASE_ORIGIN = "https://oavauprgngpftanumlzs.supabase.co";
+      var APP_SCHEME = "com.ng.venobot.app";
+      var PENDING_KEY = "veno_android_oauth_pending";
+
+      var params = new URLSearchParams(window.location.search);
+      var startUrl = params.get("start");
+
+      // Mode 1: Handshake before launching Google/Supabase OAuth from Android app.
+      // Marks localStorage on www.venobot.com.ng so even if Supabase falls back to
+      // the root Site URL, the web app knows to hand tokens straight back to Android.
+      if (startUrl) {
+        try {
+          var parsedStart = new URL(startUrl);
+          if (
+            parsedStart.origin === SUPABASE_ORIGIN &&
+            parsedStart.pathname.indexOf("/auth/v1/") === 0
+          ) {
+            try {
+              localStorage.setItem(PENDING_KEY, String(Date.now()));
+            } catch (e) {}
+            document.getElementById("title").textContent = "Opening Google Sign-In...";
+            document.getElementById("desc").textContent = "Please choose your Google account to continue to Veno.";
+            window.location.replace(parsedStart.toString());
+            return;
+          }
+        } catch (e) {}
+      }
+
+      // Mode 2: Returning from Supabase/Google OAuth with tokens or PKCE code.
+      try {
+        localStorage.removeItem(PENDING_KEY);
+      } catch (e) {}
+
+      var search = window.location.search || "";
+      var hash = window.location.hash || "";
+      var deepLink = APP_SCHEME + "://auth-callback" + search + hash;
+      var intentLink =
+        "intent://auth-callback" +
+        search +
+        "#Intent;scheme=" +
+        APP_SCHEME +
+        ";package=" +
+        APP_SCHEME +
+        ";end" +
+        (hash ? "" : "");
+
+      // Preserve hash tokens accurately with direct custom scheme link
+      var btn = document.getElementById("open-btn");
+      var hint = document.getElementById("hint");
+      btn.setAttribute("href", deepLink);
+
+      // Attempt automatic return into the Android app immediately
+      window.location.replace(deepLink);
+
+      // Show fallback button after a brief moment in case the browser requires a tap
+      setTimeout(function () {
+        document.getElementById("title").textContent = "Sign-In Complete!";
+        document.getElementById("desc").textContent = "Tap below to return straight to the Veno app.";
+        btn.style.display = "inline-block";
+        hint.style.display = "block";
+      }, 900);
+    })();
+  </script>
+</body>
+</html>

@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/providers/AuthProvider';
+import { getPublicOrigin } from '@/utils/publicUrl';
 import { toast } from '@/hooks/use-toast';
 import { formatDistanceToNow } from 'date-fns';
 import { Challenge } from '@/hooks/useChallengeSubscription';
@@ -159,7 +160,7 @@ export const PendingChallenges: React.FC<PendingChallengesProps> = ({ onChalleng
   };
 
   const handleCopyLink = async (shareCode: string) => {
-    const link = `${window.location.origin}/cbt/challenge/${shareCode}`;
+    const link = `${getPublicOrigin()}/cbt/challenge/${shareCode}`;
     try {
       await navigator.clipboard.writeText(link);
       toast({

@@ -3,6 +3,23 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
+    <script>
+      (function () {
+        try {
+          if (window.location.hostname === 'localhost') return;
+          var pending = Number(localStorage.getItem('veno_android_oauth_pending') || '0');
+          if (!pending || Date.now() - pending > 10 * 60 * 1000) return;
+          var hasTokens =
+            window.location.hash.indexOf('access_token=') !== -1 ||
+            window.location.search.indexOf('code=') !== -1 ||
+            window.location.search.indexOf('error=') !== -1;
+          if (hasTokens && window.location.pathname.indexOf('/mobile-auth-callback') !== 0) {
+            localStorage.removeItem('veno_android_oauth_pending');
+            window.location.replace('/mobile-auth-callback' + window.location.search + window.location.hash);
+          }
+        } catch (e) {}
+      })();
+    </script>
     <!-- Google tag (gtag.js) -->
     <script async src="https://www.googletagmanager.com/gtag/js?id=G-GBWC9WTE3W"></script>
     <script>

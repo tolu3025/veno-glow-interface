@@ -1,5 +1,6 @@
 import { useState, useEffect, useRef } from 'react';
 import { supabase } from '@/integrations/supabase/client';
+import { getPublicOrigin } from '@/utils/publicUrl';
 import { useAuth } from '@/providers/AuthProvider';
 import { useStreak } from '@/providers/StreakProvider';
 import { useToast } from '@/hooks/use-toast';
@@ -400,7 +401,7 @@ export const useTestManagement = (testId: string, guestTestTakerInfo?: GuestTest
       }
       
       // Create the full URL for sharing
-      const baseUrl = window.location.origin;
+      const baseUrl = getPublicOrigin();
       const shareUrl = `${baseUrl}/test/${shareCode}`;
       
       await navigator.clipboard.writeText(shareUrl);

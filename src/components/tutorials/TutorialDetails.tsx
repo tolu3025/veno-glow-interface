@@ -3,6 +3,7 @@ import { useState, useRef } from 'react';
 import { Share2, Play } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { toast } from '@/components/ui/use-toast';
+import { getPublicOrigin, shareLink } from '@/utils/publicUrl';
 import { useNavigate } from 'react-router-dom';
 import Comments from './Comments';
 import AdPlacement from '@/components/ads/AdPlacement';
@@ -20,17 +21,14 @@ interface TutorialDetailsProps {
 const TutorialDetails = ({ tutorial }: TutorialDetailsProps) => {
   const navigate = useNavigate();
 
-  const handleShare = () => {
-    const shareData = {
+  const handleShare = async () => {
+    const url = `${getPublicOrigin()}/tutorial/watch?id=${tutorial.id}`;
+    const result = await shareLink({
       title: tutorial.title,
       text: tutorial.description,
-      url: `${window.location.origin}/tutorial/watch?id=${tutorial.id}`
-    };
-
-    if (navigator.share && navigator.canShare(shareData)) {
-      navigator.share(shareData).catch(console.error);
-    } else {
-      navigator.clipboard.writeText(shareData.url);
+      url,
+    });
+    if (result === 'copied') {
       toast({
         title: "Link copied!",
         description: "Tutorial link copied to clipboard",

@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import TutorialCard from "@/components/ServiceCard";
 import { LucideIcon } from "lucide-react";
 import { toast } from "@/components/ui/use-toast";
+import { getPublicOrigin, shareLink } from "@/utils/publicUrl";
 interface Tutorial {
   title: string;
   description: string;
@@ -42,16 +43,14 @@ const TutorialsSection = ({
       opacity: 1
     }
   };
-  const shareToSocial = (tutorial: Tutorial) => {
-    const shareData = {
+  const shareToSocial = async (tutorial: Tutorial) => {
+    const url = `${getPublicOrigin()}/tutorial/info?id=${tutorial.href}`;
+    const result = await shareLink({
       title: tutorial.title,
       text: tutorial.description,
-      url: `${window.location.origin}/tutorial/info?id=${tutorial.href}`
-    };
-    if (navigator.share && navigator.canShare(shareData)) {
-      navigator.share(shareData).catch(console.error);
-    } else {
-      navigator.clipboard.writeText(shareData.url);
+      url,
+    });
+    if (result === 'copied') {
       toast({
         title: "Link copied!",
         description: "Tutorial link copied to clipboard"

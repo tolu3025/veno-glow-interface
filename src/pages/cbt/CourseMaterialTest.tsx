@@ -660,7 +660,7 @@ const CourseMaterialTest = () => {
                 <Tabs value={currentSection} onValueChange={setCurrentSection}>
                   <TabsList className={`grid w-full h-auto`} style={{ gridTemplateColumns: `repeat(${sectionTabs.length}, 1fr)` }}>
                     {sectionTabs.map(tab => (
-                      <TabsTrigger key={tab.value} value={tab.value} className="text-xs sm:text-sm py-2">{tab.label}</TabsTrigger>
+                      <TabsTrigger key={tab.value} value={tab.value} className="text-xs sm:text-sm py-2 whitespace-normal leading-tight text-center">{tab.label}</TabsTrigger>
                     ))}
                   </TabsList>
 
@@ -742,9 +742,9 @@ const MCQSection: React.FC<{
     <CardContent className="space-y-4 sm:space-y-6">
       {questions.map((q, idx) => (
         <div key={q.id} className="p-3 sm:p-4 border rounded-lg space-y-3">
-          <div className="flex items-start gap-2 sm:gap-3">
-            <span className="font-bold text-primary text-sm sm:text-base">{idx + 1}.</span>
-            <LaTeXText className="flex-1 text-sm sm:text-base">{q.question}</LaTeXText>
+          <div className="flex items-start gap-2 sm:gap-3 min-w-0">
+            <span className="font-bold text-primary text-sm sm:text-base flex-shrink-0">{idx + 1}.</span>
+            <LaTeXText className="flex-1 min-w-0 break-words text-sm sm:text-base">{q.question}</LaTeXText>
           </div>
           <div className="flex flex-col gap-2 pl-0 sm:pl-4 mt-2">
             {q.options.map((option, optIdx) => {
@@ -765,7 +765,7 @@ const MCQSection: React.FC<{
                   disabled={showResults}
                 >
                   <span className="font-semibold flex-shrink-0 min-w-[20px]">{['A', 'B', 'C', 'D'][optIdx]}.</span>
-                  <span className="flex-1 break-words text-sm leading-relaxed"><LaTeXText>{option}</LaTeXText></span>
+                  <span className="flex-1 min-w-0 break-words text-sm leading-relaxed"><LaTeXText>{option}</LaTeXText></span>
                   {isCorrect && <Check className="h-4 w-4 flex-shrink-0 mt-0.5" />}
                   {isWrong && <X className="h-4 w-4 flex-shrink-0 mt-0.5" />}
                 </button>
@@ -793,9 +793,9 @@ const ShortAnswerSection: React.FC<{
     <CardContent className="space-y-4 sm:space-y-6">
       {questions.map((q, idx) => (
         <div key={q.id} className="p-3 sm:p-4 border rounded-lg space-y-3">
-          <div className="flex items-start gap-2 sm:gap-3">
-            <span className="font-bold text-primary text-sm sm:text-base">{idx + 1}.</span>
-            <LaTeXText className="flex-1 text-sm sm:text-base">{q.question}</LaTeXText>
+          <div className="flex items-start gap-2 sm:gap-3 min-w-0">
+            <span className="font-bold text-primary text-sm sm:text-base flex-shrink-0">{idx + 1}.</span>
+            <LaTeXText className="flex-1 min-w-0 break-words text-sm sm:text-base">{q.question}</LaTeXText>
           </div>
           <textarea
             className="w-full min-h-[80px] sm:min-h-[100px] p-2 sm:p-3 border rounded-lg resize-y bg-background text-sm"
@@ -830,9 +830,9 @@ const EssaySection: React.FC<{
     <CardContent className="space-y-4 sm:space-y-6">
       {questions.map((q, idx) => (
         <div key={q.id} className="p-3 sm:p-4 border rounded-lg space-y-3">
-          <div className="flex items-start gap-2 sm:gap-3">
-            <span className="font-bold text-primary text-sm sm:text-base">{idx + 1}.</span>
-            <LaTeXText className="flex-1 text-sm sm:text-base">{q.question}</LaTeXText>
+          <div className="flex items-start gap-2 sm:gap-3 min-w-0">
+            <span className="font-bold text-primary text-sm sm:text-base flex-shrink-0">{idx + 1}.</span>
+            <LaTeXText className="flex-1 min-w-0 break-words text-sm sm:text-base">{q.question}</LaTeXText>
           </div>
           <textarea
             className="w-full min-h-[150px] sm:min-h-[200px] p-2 sm:p-3 border rounded-lg resize-y bg-background text-sm"

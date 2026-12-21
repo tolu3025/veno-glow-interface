@@ -7,6 +7,7 @@ import { Input } from '@/components/ui/input';
 import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/providers/AuthProvider';
 import { toast } from '@/hooks/use-toast';
+import { getPublicOrigin, shareLink } from '@/utils/publicUrl';
 
 interface CreateChallengeLinkModalProps {
   isOpen: boolean;
@@ -98,7 +99,7 @@ export const CreateChallengeLinkModal: React.FC<CreateChallengeLinkModalProps> =
 
       if (challengeError) throw challengeError;
 
-      const challengeLink = `${window.location.origin}/cbt/challenge/${shareCode}`;
+      const challengeLink = `${getPublicOrigin()}/cbt/challenge/${shareCode}`;
       setGeneratedLink(challengeLink);
 
       toast({
@@ -139,21 +140,26 @@ export const CreateChallengeLinkModal: React.FC<CreateChallengeLinkModalProps> =
 
   const handleShare = async () => {
     if (!generatedLink) return;
-    
-    if (navigator.share) {
-      try {
-        await navigator.share({
-          title: 'Challenge Me!',
-          text: `I challenge you to a ${subjectInput} quiz battle! Click the link to accept.`,
-          url: generatedLink,
-        });
-      } catch (error) {
-        if ((error as Error).name !== 'AbortError') {
-          handleCopyLink();
-        }
-      }
-    } else {
-      handleCopyLink();
+
+    const result = await shareLink({
+      title: 'Challenge Me on Veno!',
+      text: `I challenge you to a ${subjectInput} quiz battle! Click the link to accept.`,
+      url: generatedLink,
+    });
+
+    if (result === 'copied') {
+      setCopied(true);
+      toast({
+        title: 'Copied!',
+        description: 'Challenge link copied to clipboard.',
+      });
+      setTimeout(() => setCopied(false), 2000);
+    } else if (result === 'failed') {
+      toast({
+        title: 'Error',
+        description: 'Failed to share link.',
+        variant: 'destructive',
+      });
     }
   };
 

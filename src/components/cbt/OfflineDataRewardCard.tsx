@@ -429,6 +429,18 @@ export const OfflineDataRewardCard: React.FC<OfflineDataRewardCardProps> = ({
               <p className="text-xs text-muted-foreground">
                 Minimum claim: {MIN_CLAIMABLE_DATA_MB} MB (12 minutes of active offline reading or test time).
               </p>
+              {!isOnline && (
+                <p className="text-xs text-amber-600 dark:text-amber-400 font-medium">
+                  Connect to the internet to sync your study hours and submit your data claim.
+                </p>
+              )}
+              {isOnline && balance.claimableMb < MIN_CLAIMABLE_DATA_MB && (
+                <p className="text-xs text-amber-600 dark:text-amber-400 font-medium">
+                  You need {MIN_CLAIMABLE_DATA_MB - balance.claimableMb} MB more (about{' '}
+                  {Math.max(1, Math.ceil(((MIN_CLAIMABLE_DATA_MB - balance.claimableMb) / NETWORK_DATA_RATE_MB_PER_HOUR) * 60))}{' '}
+                  more mins of active reading or testing) to unlock claiming.
+                </p>
+              )}
             </div>
 
             {claims.length > 0 && (

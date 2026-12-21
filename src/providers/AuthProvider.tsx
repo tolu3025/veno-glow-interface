@@ -2,6 +2,7 @@
 import { createContext, useContext, useEffect, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { User, Session, AuthChangeEvent } from "@supabase/supabase-js";
+import { getAuthRedirectUrl } from "@/utils/nativeAuth";
 import { toast } from "sonner";
 
 type AuthContextType = {
@@ -136,7 +137,7 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
         email,
         password,
         options: {
-          emailRedirectTo: `${window.location.origin}/auth`,
+          emailRedirectTo: getAuthRedirectUrl('/auth'),
         }
       });
       
@@ -148,7 +149,7 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
       if (data.user && !data.session) {
         try {
           // Get the confirmation URL from Supabase's session data
-          const confirmUrl = `${window.location.origin}/auth?confirmation=true&email=${encodeURIComponent(email)}`;
+          const confirmUrl = getAuthRedirectUrl(`/auth?confirmation=true&email=${encodeURIComponent(email)}`);
           
           console.log("Sending confirmation email to:", email);
           console.log("With confirmation URL:", confirmUrl);
@@ -202,7 +203,7 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
 
   const resetPassword = async (email: string) => {
     const { data, error } = await supabase.auth.resetPasswordForEmail(email, {
-      redirectTo: `${window.location.origin}/auth?reset=true`,
+      redirectTo: getAuthRedirectUrl('/auth?reset=true'),
     });
     
     return { data, error };

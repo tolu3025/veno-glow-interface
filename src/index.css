@@ -131,10 +131,55 @@
 
   body {
     @apply bg-background text-foreground font-body;
+    overflow-x: hidden;
+    max-width: 100vw;
+  }
+
+  html, #root {
+    overflow-x: hidden;
+    max-width: 100%;
   }
   
   h1, h2, h3, h4, h5, h6 {
     @apply font-heading font-semibold;
+    overflow-wrap: break-word;
+  }
+
+  /* Prevent long text, equations, and flex items from overflowing cards/boxes on mobile */
+  .katex-display {
+    overflow-x: auto;
+    overflow-y: hidden;
+    max-width: 100%;
+    padding-bottom: 4px;
+  }
+
+  .katex {
+    max-width: 100%;
+    overflow-wrap: break-word;
+  }
+
+  @media (max-width: 640px) {
+    [role="tab"] {
+      white-space: normal !important;
+      line-height: 1.25;
+      text-align: center;
+      word-break: break-word;
+    }
+
+    main p,
+    main li,
+    main button,
+    main h1,
+    main h2,
+    main h3,
+    main h4 {
+      overflow-wrap: anywhere;
+      word-break: break-word;
+    }
+
+    main button {
+      max-width: 100%;
+    }
   }
 }
 

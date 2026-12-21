@@ -8,6 +8,7 @@ import { VenoLogo } from '@/components/ui/logo';
 import { useAuth } from '@/providers/AuthProvider';
 import { toast } from '@/hooks/use-toast';
 import { supabase } from "@/integrations/supabase/client";
+import { getPublicOrigin, shareLink } from "@/utils/publicUrl";
 import { useQuery } from '@tanstack/react-query';
 
 type Test = {
@@ -177,15 +178,21 @@ const MyTestsSection: React.FC<MyTestsSectionProps> = ({
       }
       
       // Create the share URL
-      const baseUrl = window.location.origin;
+      const baseUrl = getPublicOrigin();
       const shareUrl = `${baseUrl}/cbt/take/${test.id}`;
       
-      await navigator.clipboard.writeText(shareUrl);
-      
-      toast({
-        title: "Share link copied!",
-        description: "The test link has been copied to your clipboard",
+      const result = await shareLink({
+        title: test.title || 'Take my Veno CBT Test',
+        text: `Take "${test.title}" on Veno!`,
+        url: shareUrl,
       });
+
+      if (result === 'copied') {
+        toast({
+          title: "Share link copied!",
+          description: "The test link has been copied to your clipboard",
+        });
+      }
     } catch (error) {
       console.error('Error sharing test:', error);
       toast({

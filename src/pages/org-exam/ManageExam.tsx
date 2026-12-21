@@ -32,6 +32,7 @@ import { toast } from 'sonner';
 import { format } from 'date-fns';
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger } from '@/components/ui/alert-dialog';
 import { supabase } from '@/integrations/supabase/client';
+import { getPublicOrigin } from '@/utils/publicUrl';
 import { useReactToPrint } from 'react-to-print';
 import QuestionAnalysis from '@/components/org-exam/QuestionAnalysis';
 import PerformanceStats from '@/components/org-exam/PerformanceStats';
@@ -129,7 +130,7 @@ export default function ManageOrgExam() {
 
   const copyAccessLink = () => {
     if (!exam) return;
-    const link = `${window.location.origin}/org-exam/take/${exam.access_code}`;
+    const link = `${getPublicOrigin()}/org-exam/take/${exam.access_code}`;
     navigator.clipboard.writeText(link);
     setCopied(true);
     toast.success('Access link copied to clipboard');

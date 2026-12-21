@@ -1,18 +1,31 @@
 import { Capacitor } from '@capacitor/core';
 import { Browser } from '@capacitor/browser';
 import { supabase } from '@/integrations/supabase/client';
+import { PUBLIC_WEB_ORIGIN } from '@/utils/publicUrl';
 import { toast } from 'sonner';
 
 export const NATIVE_APP_SCHEME = 'com.ng.venobot.app';
 export const NATIVE_OAUTH_REDIRECT_URL = `${NATIVE_APP_SCHEME}://auth-callback`;
+export const WEB_MOBILE_AUTH_BRIDGE_URL = `${PUBLIC_WEB_ORIGIN}/mobile-auth-callback`;
 const RETURN_TO_STORAGE_KEY = 'veno_oauth_return_to';
+
+/**
+ * Returns the appropriate auth redirect URL for email signup/reset links.
+ */
+export function getAuthRedirectUrl(webPath: string): string {
+  if (Capacitor.isNativePlatform()) {
+    return WEB_MOBILE_AUTH_BRIDGE_URL;
+  }
+  return `${window.location.origin}${webPath}`;
+}
 
 /**
  * Initiates Google OAuth sign-in.
  * - On web: uses standard browser redirect to window.location.origin + returnTo.
- * - On native Android (Capacitor): opens Google OAuth in a Chrome Custom Tab
- *   with a custom URL scheme redirect (com.ng.venobot.app://auth-callback)
- *   so Android hands control straight back into the Veno app.
+ * - On native Android (Capacitor): opens Google OAuth in a Chrome Custom Tab via
+ *   our https://www.venobot.com.ng/mobile-auth-callback bridge so that even if
+ *   Supabase redirects to the website origin, the browser hands tokens straight
+ *   back into com.ng.venobot.app://auth-callback inside the Android app.
  */
 export async function signInWithGoogle(returnTo: string = '/cbt'): Promise<{ error: Error | null }> {
   if (!Capacitor.isNativePlatform()) {
@@ -32,7 +45,7 @@ export async function signInWithGoogle(returnTo: string = '/cbt'): Promise<{ err
     const { data, error } = await supabase.auth.signInWithOAuth({
       provider: 'google',
       options: {
-        redirectTo: NATIVE_OAUTH_REDIRECT_URL,
+        redirectTo: WEB_MOBILE_AUTH_BRIDGE_URL,
         skipBrowserRedirect: true,
         queryParams: {
           access_type: 'offline',
@@ -49,8 +62,12 @@ export async function signInWithGoogle(returnTo: string = '/cbt'): Promise<{ err
       return { error: new Error('Unable to start Google sign-in. Please try again.') };
     }
 
+    // Start via our mobile-auth-callback bridge on www.venobot.com.ng so
+    // the browser marks this login as originating from the Android app.
+    const bridgeStartUrl = `${WEB_MOBILE_AUTH_BRIDGE_URL}?start=${encodeURIComponent(data.url)}`;
+
     await Browser.open({
-      url: data.url,
+      url: bridgeStartUrl,
       presentationStyle: 'popover',
     });
 
@@ -64,7 +81,7 @@ export async function signInWithGoogle(returnTo: string = '/cbt'): Promise<{ err
 
 /**
  * Handles deep-link URLs returned to the Android app after OAuth / email verification
- * (e.g. com.ng.venobot.app://auth-callback#access_token=... or ?code=...).
+ * or Flutterwave payment checkout.
  */
 export async function handleNativeAuthCallbackUrl(rawUrl: string): Promise<boolean> {
   if (!rawUrl || !rawUrl.startsWith(`${NATIVE_APP_SCHEME}://`)) {
@@ -131,8 +148,6 @@ export async function handleNativeAuthCallbackUrl(rawUrl: string): Promise<boole
     localStorage.removeItem(RETURN_TO_STORAGE_KEY);
     toast.success('Signed in with Google!');
 
-    // AuthProvider updates user state via onAuthStateChange, which redirects AuthPage.
-    // As a fallback if the user was not on an auth route, navigate directly.
     const currentPath = window.location.pathname;
     if (currentPath !== savedReturnTo && !['/auth', '/signup', '/pwa/auth'].includes(currentPath)) {
       window.location.assign(savedReturnTo);
