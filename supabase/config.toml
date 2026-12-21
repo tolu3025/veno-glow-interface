@@ -81,3 +81,12 @@ verify_jwt = false
 
 [functions.claim-network-data]
 verify_jwt = true
+
+[functions.fund-student-wallet]
+verify_jwt = true
+
+[functions.fund-prize-room]
+verify_jwt = true
+
+[functions.notify-withdrawal-request]
+verify_jwt = false
