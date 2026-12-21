@@ -1,5 +1,5 @@
-import React, { useState, useEffect, useCallback } from 'react';
-import { motion, AnimatePresence } from 'framer-motion';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
+import { motion } from 'framer-motion';
 import { Clock, Check, X, Loader2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
@@ -10,6 +10,7 @@ import ReactMarkdown from 'react-markdown';
 import remarkMath from 'remark-math';
 import rehypeKatex from 'rehype-katex';
 import 'katex/dist/katex.min.css';
+import { formatMathForMarkdown } from '@/types/challengeRoom';
 
 interface Question {
   question: string;
@@ -36,48 +37,53 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
   onComplete,
 }) => {
   const { user } = useAuth();
-  
+
   // Ensure questions is always a valid array
   const safeQuestions = Array.isArray(questions) && questions.length > 0 ? questions : [];
-  
+
   const [currentQuestion, setCurrentQuestion] = useState(0);
   const [selectedAnswer, setSelectedAnswer] = useState<number | null>(null);
   const [answers, setAnswers] = useState<(number | null)[]>(new Array(safeQuestions.length).fill(null));
   const [timeRemaining, setTimeRemaining] = useState(durationSeconds);
-
-  // Handle case when questions are empty/invalid
-  if (safeQuestions.length === 0) {
-    return (
-      <div className="max-w-2xl mx-auto p-4 text-center">
-        <Card className="p-8">
-          <h2 className="text-xl font-bold mb-4 text-destructive">Error Loading Battle</h2>
-          <p className="text-muted-foreground mb-4">Questions could not be loaded for this challenge.</p>
-          <Button onClick={() => onComplete(0)} variant="outline">
-            Return to Challenge
-          </Button>
-        </Card>
-      </div>
-    );
-  }
   const [opponentProgress, setOpponentProgress] = useState(0);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
+  const answersRef = useRef<(number | null)[]>(new Array(safeQuestions.length).fill(null));
+  const submittedRef = useRef(false);
+
+  const handleSubmit = useCallback(async () => {
+    if (submittedRef.current) return;
+    submittedRef.current = true;
+    setIsSubmitting(true);
+
+    // Calculate score from ref so the final answer is never lost to a stale closure
+    const score = answersRef.current.reduce((acc, answer, idx) => {
+      if (answer === safeQuestions[idx]?.answer) return acc + 1;
+      return acc;
+    }, 0);
+
+    onComplete(score);
+  }, [safeQuestions, onComplete]);
+
   // Timer
   useEffect(() => {
+    if (safeQuestions.length === 0 || submittedRef.current) return;
     if (timeRemaining <= 0) {
       handleSubmit();
       return;
     }
 
     const timer = setInterval(() => {
-      setTimeRemaining(prev => prev - 1);
+      setTimeRemaining((prev) => prev - 1);
     }, 1000);
 
     return () => clearInterval(timer);
-  }, [timeRemaining]);
+  }, [timeRemaining, safeQuestions.length, handleSubmit]);
 
   // Subscribe to opponent's answers
   useEffect(() => {
+    if (!challengeId || safeQuestions.length === 0) return;
+
     const channel = supabase
       .channel(`challenge-answers-${challengeId}`)
       .on(
@@ -91,7 +97,7 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
         (payload) => {
           const answer = payload.new as any;
           if (answer.user_id !== user?.id) {
-            setOpponentProgress(prev => prev + 1);
+            setOpponentProgress((prev) => prev + 1);
           }
         }
       )
@@ -100,17 +106,33 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
     return () => {
       supabase.removeChannel(channel);
     };
-  }, [challengeId, user?.id]);
+  }, [challengeId, user?.id, safeQuestions.length]);
+
+  // Handle case when questions are empty/invalid (placed AFTER hooks per Rules of Hooks)
+  if (safeQuestions.length === 0) {
+    return (
+      <div className="max-w-2xl mx-auto p-4 text-center">
+        <Card className="p-8">
+          <h2 className="text-xl font-bold mb-4 text-destructive">Error Loading Battle</h2>
+          <p className="text-muted-foreground mb-4">Questions could not be loaded for this challenge.</p>
+          <Button onClick={() => onComplete(0)} variant="outline">
+            Return to Challenge
+          </Button>
+        </Card>
+      </div>
+    );
+  }
 
   const handleAnswerSelect = async (answerIndex: number) => {
-    if (selectedAnswer !== null) return;
+    if (selectedAnswer !== null || submittedRef.current) return;
 
     setSelectedAnswer(answerIndex);
-    const newAnswers = [...answers];
+    const newAnswers = [...answersRef.current];
     newAnswers[currentQuestion] = answerIndex;
+    answersRef.current = newAnswers;
     setAnswers(newAnswers);
 
-    const isCorrect = answerIndex === questions[currentQuestion].answer;
+    const isCorrect = answerIndex === safeQuestions[currentQuestion].answer;
 
     // Save answer to database
     await supabase.from('challenge_answers').insert({
@@ -123,27 +145,14 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
 
     // Auto-advance after delay
     setTimeout(() => {
-      if (currentQuestion < questions.length - 1) {
-        setCurrentQuestion(prev => prev + 1);
+      if (currentQuestion < safeQuestions.length - 1) {
+        setCurrentQuestion((prev) => prev + 1);
         setSelectedAnswer(null);
       } else {
         handleSubmit();
       }
-    }, 500);
+    }, 600);
   };
-
-  const handleSubmit = useCallback(async () => {
-    if (isSubmitting) return;
-    setIsSubmitting(true);
-
-    // Calculate score
-    const score = answers.reduce((acc, answer, idx) => {
-      if (answer === safeQuestions[idx]?.answer) return acc + 1;
-      return acc;
-    }, 0);
-
-    onComplete(score);
-  }, [answers, safeQuestions, onComplete, isSubmitting]);
 
   const formatTime = (seconds: number) => {
     const mins = Math.floor(seconds / 60);
@@ -158,12 +167,12 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
     <div className="max-w-2xl mx-auto p-4">
       {/* Header */}
       <div className="flex items-center justify-between mb-6">
-          <div className="flex items-center gap-4">
-            <div className="text-sm text-muted-foreground">
-              Question {currentQuestion + 1}/{safeQuestions.length}
-            </div>
-            <Progress value={(currentQuestion / safeQuestions.length) * 100} className="w-24" />
+        <div className="flex items-center gap-4">
+          <div className="text-sm text-muted-foreground">
+            Question {currentQuestion + 1}/{safeQuestions.length}
           </div>
+          <Progress value={(currentQuestion / safeQuestions.length) * 100} className="w-24" />
+        </div>
 
         <motion.div
           className={`flex items-center gap-2 px-4 py-2 rounded-lg font-mono text-lg font-bold ${
@@ -182,15 +191,17 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
         <span className="text-sm text-muted-foreground">{opponentName}'s progress</span>
         <div className="flex items-center gap-2">
           <Progress value={(opponentProgress / safeQuestions.length) * 100} className="w-20" />
-          <span className="text-sm font-medium">{opponentProgress}/{safeQuestions.length}</span>
+          <span className="text-sm font-medium">
+            {opponentProgress}/{safeQuestions.length}
+          </span>
         </div>
       </div>
 
       {/* Question Card */}
       <Card className="p-6 mb-6">
-        <div className="prose prose-sm dark:prose-invert max-w-none mb-6">
+        <div className="prose prose-sm dark:prose-invert max-w-none mb-6 break-words overflow-x-auto">
           <ReactMarkdown remarkPlugins={[remarkMath]} rehypePlugins={[rehypeKatex]}>
-            {question.question}
+            {formatMathForMarkdown(question.question)}
           </ReactMarkdown>
         </div>
 
@@ -208,7 +219,7 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
                 whileTap={selectedAnswer === null ? { scale: 0.99 } : {}}
                 onClick={() => handleAnswerSelect(idx)}
                 disabled={selectedAnswer !== null}
-                className={`w-full p-4 rounded-lg border-2 text-left transition-all ${
+                className={`w-full p-4 rounded-lg border-2 text-left transition-all whitespace-normal ${
                   showResult
                     ? isCorrect
                       ? 'border-green-500 bg-green-500/10'
@@ -221,13 +232,15 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
                 }`}
               >
                 <div className="flex items-center gap-3">
-                  <span className={`w-8 h-8 rounded-full flex items-center justify-center text-sm font-bold ${
-                    showResult && isCorrect
-                      ? 'bg-green-500 text-white'
-                      : showResult && isSelected
-                        ? 'bg-destructive text-white'
-                        : 'bg-muted'
-                  }`}>
+                  <span
+                    className={`w-8 h-8 rounded-full flex items-center justify-center text-sm font-bold shrink-0 ${
+                      showResult && isCorrect
+                        ? 'bg-green-500 text-white'
+                        : showResult && isSelected
+                          ? 'bg-destructive text-white'
+                          : 'bg-muted'
+                    }`}
+                  >
                     {showResult && isCorrect ? (
                       <Check className="w-4 h-4" />
                     ) : showResult && isSelected ? (
@@ -236,9 +249,9 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
                       String.fromCharCode(65 + idx)
                     )}
                   </span>
-                  <div className="flex-1 prose prose-sm dark:prose-invert">
+                  <div className="flex-1 min-w-0 prose prose-sm dark:prose-invert break-words overflow-x-auto [&>p]:m-0">
                     <ReactMarkdown remarkPlugins={[remarkMath]} rehypePlugins={[rehypeKatex]}>
-                      {option}
+                      {formatMathForMarkdown(option)}
                     </ReactMarkdown>
                   </div>
                 </div>
@@ -254,7 +267,7 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
           variant="outline"
           onClick={() => {
             if (currentQuestion < safeQuestions.length - 1) {
-              setCurrentQuestion(prev => prev + 1);
+              setCurrentQuestion((prev) => prev + 1);
               setSelectedAnswer(null);
             }
           }}
@@ -267,9 +280,7 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
           disabled={isSubmitting}
           className="bg-veno-primary hover:bg-veno-primary/90"
         >
-          {isSubmitting ? (
-            <Loader2 className="w-4 h-4 mr-2 animate-spin" />
-          ) : null}
+          {isSubmitting ? <Loader2 className="w-4 h-4 mr-2 animate-spin" /> : null}
           Submit All
         </Button>
       </div>

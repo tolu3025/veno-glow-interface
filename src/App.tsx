@@ -24,6 +24,7 @@ import QuizExplanations from "./pages/cbt/QuizExplanations";
 import StreakChallenge from "./pages/cbt/StreakChallenge";
 import StreakChallengeLeaderboard from "./pages/cbt/StreakChallengeLeaderboard";
 import JoinChallenge from "./pages/cbt/JoinChallenge";
+import ChallengeRoomPage from "./pages/cbt/ChallengeRoom";
 import AiChat from "./pages/ai-tutorial/AiChat";
 import AiResources from "./pages/ai-tutorial/AiResources";
 import TakeTest from "./pages/cbt/TakeTest";
@@ -346,8 +347,9 @@ const AppRoutes = () => {
             </ProtectedRoute>
           } />
           
-          {/* Challenge link route - accessible without auth so users can see challenge details first */}
+          {/* Challenge link & Open Game Room routes */}
           <Route path="/cbt/challenge/:shareCode" element={<JoinChallenge />} />
+          <Route path="/cbt/room/:roomCode" element={<ChallengeRoomPage />} />
           
           <Route path="/settings" element={
             <ProtectedRoute>

@@ -1,15 +1,18 @@
 import React, { useState, useCallback, useEffect } from 'react';
 import { motion } from 'framer-motion';
-import { Flame, Trophy, Zap, ArrowLeft, Link, Coins } from 'lucide-react';
+import { Flame, Trophy, Zap, ArrowLeft, Link, Coins, Gamepad2, Swords } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { useAuth } from '@/providers/AuthProvider';
 import { useOnlineUsers } from '@/hooks/useOnlineUsers';
 import { useChallengeSubscription, Challenge } from '@/hooks/useChallengeSubscription';
 import { OnlineUsersList } from '@/components/challenge/OnlineUsersList';
 import { ChallengeSetupModal } from '@/components/challenge/ChallengeSetupModal';
 import { CreateChallengeLinkModal } from '@/components/challenge/CreateChallengeLinkModal';
+import { CreateRoomModal } from '@/components/challenge/CreateRoomModal';
+import { OpenRoomsList } from '@/components/challenge/OpenRoomsList';
 import { IncomingChallengePopup } from '@/components/challenge/IncomingChallengePopup';
 import { BattleArena } from '@/components/challenge/BattleArena';
 import { ChallengeResults } from '@/components/challenge/ChallengeResults';
@@ -29,6 +32,7 @@ const StreakChallenge = () => {
   
   const [showSetupModal, setShowSetupModal] = useState(false);
   const [showLinkModal, setShowLinkModal] = useState(false);
+  const [showCreateRoomModal, setShowCreateRoomModal] = useState(false);
   const [selectedOpponent, setSelectedOpponent] = useState<{ id: string; username: string } | null>(null);
   const [userStats, setUserStats] = useState({ currentStreak: 0, highestStreak: 0, totalWins: 0 });
   const [battleResult, setBattleResult] = useState<any>(null);
@@ -237,6 +241,11 @@ const StreakChallenge = () => {
         onClose={() => setShowLinkModal(false)}
       />
 
+      <CreateRoomModal
+        isOpen={showCreateRoomModal}
+        onClose={() => setShowCreateRoomModal(false)}
+      />
+
       <div className="container max-w-4xl mx-auto px-4 py-8">
         <Button variant="ghost" onClick={() => navigate('/cbt')} className="mb-4">
           <ArrowLeft className="w-4 h-4 mr-2" /> Back to CBT
@@ -244,9 +253,11 @@ const StreakChallenge = () => {
 
         <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} className="text-center mb-8">
           <h1 className="text-3xl font-bold flex items-center justify-center gap-2">
-            <Flame className="w-8 h-8 text-orange-500" /> Streak Challenge
+            <Flame className="w-8 h-8 text-orange-500" /> Challenge Arena
           </h1>
-          <p className="text-muted-foreground mt-2">Challenge other players in real-time battles!</p>
+          <p className="text-muted-foreground mt-2">
+            Join live multiplayer Open Game Rooms or challenge players in 1v1 duels!
+          </p>
         </motion.div>
 
         <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-8">
@@ -275,28 +286,56 @@ const StreakChallenge = () => {
           </Card>
         </div>
 
-        {/* Pending Challenges Section */}
+        {/* Pending 1v1 Link Challenges */}
         <div className="mb-6">
           <PendingChallenges onChallengeAccepted={handleLinkChallengeAccepted} />
         </div>
 
-        <div className="grid md:grid-cols-2 gap-6">
-          <OnlineUsersList users={onlineUsers} isConnected={isConnected} onChallengeUser={handleChallengeUser} />
-          <Card className="veno-card">
-            <CardHeader><CardTitle className="flex items-center gap-2"><Trophy className="w-5 h-5" /> Quick Actions</CardTitle></CardHeader>
-            <CardContent className="space-y-3">
-              <Button className="w-full bg-veno-primary hover:bg-veno-primary/90" onClick={() => setShowLinkModal(true)}>
-                <Link className="w-4 h-4 mr-2" /> Create Challenge Link
-              </Button>
+        <Tabs defaultValue="open-rooms" className="space-y-6">
+          <TabsList className="grid w-full grid-cols-2">
+            <TabsTrigger value="open-rooms" className="flex items-center gap-2">
+              <Gamepad2 className="w-4 h-4" />
+              Open Game Rooms
+            </TabsTrigger>
+            <TabsTrigger value="duels" className="flex items-center gap-2">
+              <Swords className="w-4 h-4" />
+              1v1 Duels ({onlineUsers.length})
+            </TabsTrigger>
+          </TabsList>
+
+          <TabsContent value="open-rooms" className="space-y-6">
+            <OpenRoomsList onCreateRoomClick={() => setShowCreateRoomModal(true)} />
+
+            <div className="grid sm:grid-cols-2 gap-3">
               <Button className="w-full" variant="outline" onClick={() => navigate('/cbt/streak-leaderboard')}>
                 <Trophy className="w-4 h-4 mr-2" /> View Leaderboard
               </Button>
               <Button className="w-full" variant="outline" onClick={() => navigate('/streak-analytics')}>
                 <Flame className="w-4 h-4 mr-2" /> Streak Analytics
               </Button>
-            </CardContent>
-          </Card>
-        </div>
+            </div>
+          </TabsContent>
+
+          <TabsContent value="duels" className="space-y-6">
+            <div className="grid md:grid-cols-2 gap-6">
+              <OnlineUsersList users={onlineUsers} isConnected={isConnected} onChallengeUser={handleChallengeUser} />
+              <Card className="veno-card">
+                <CardHeader><CardTitle className="flex items-center gap-2"><Trophy className="w-5 h-5" /> 1v1 Quick Actions</CardTitle></CardHeader>
+                <CardContent className="space-y-3">
+                  <Button className="w-full bg-veno-primary hover:bg-veno-primary/90" onClick={() => setShowLinkModal(true)}>
+                    <Link className="w-4 h-4 mr-2" /> Create 1v1 Challenge Link
+                  </Button>
+                  <Button className="w-full" variant="outline" onClick={() => setShowCreateRoomModal(true)}>
+                    <Gamepad2 className="w-4 h-4 mr-2" /> Host Multiplayer Room Instead
+                  </Button>
+                  <Button className="w-full" variant="outline" onClick={() => navigate('/cbt/streak-leaderboard')}>
+                    <Trophy className="w-4 h-4 mr-2" /> View Leaderboard
+                  </Button>
+                </CardContent>
+              </Card>
+            </div>
+          </TabsContent>
+        </Tabs>
       </div>
       
       <CoinHistoryModal open={showCoinHistory} onOpenChange={setShowCoinHistory} />
