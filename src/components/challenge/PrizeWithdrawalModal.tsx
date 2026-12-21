@@ -1,5 +1,4 @@
 import React, { useState, useEffect } from 'react';
-import { Wallet, Landmark, Loader2, CheckCircle2, AlertCircle, Clock } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
@@ -18,6 +17,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
+import { FaIcon } from '@/components/ui/fa-icon';
 import { useAuth } from '@/providers/AuthProvider';
 import { PrizeRoomService } from '@/services/prizeRoomService';
 import { NIGERIAN_BANKS, formatNaira } from '@/types/challengeRoom';
@@ -107,8 +107,8 @@ export const PrizeWithdrawalModal: React.FC<PrizeWithdrawalModalProps> = ({
       <DialogContent className="sm:max-w-md max-h-[90vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2 text-lg">
-            <Wallet className="w-5 h-5 text-emerald-500" />
-            Withdraw from Student Wallet
+            <FaIcon icon="fa-wallet" className="text-emerald-500" />
+            <span>Withdraw from Student Wallet</span>
           </DialogTitle>
           <DialogDescription>
             Enter your Nigerian bank details to withdraw funds from your Veno Cash Wallet.
@@ -118,7 +118,7 @@ export const PrizeWithdrawalModal: React.FC<PrizeWithdrawalModalProps> = ({
         <form onSubmit={handleSubmit} className="space-y-4 py-2">
           {/* Payout Delivery Time Notice */}
           <div className="p-3 rounded-xl bg-amber-500/15 border border-amber-500/40 text-xs text-amber-800 dark:text-amber-200 flex items-start gap-2.5">
-            <Clock className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
+            <FaIcon icon="fa-clock" className="text-amber-600 dark:text-amber-400 shrink-0 mt-0.5 text-sm" />
             <div>
               <p className="font-bold">Withdrawal Notice</p>
               <p className="mt-0.5">
@@ -135,12 +135,12 @@ export const PrizeWithdrawalModal: React.FC<PrizeWithdrawalModalProps> = ({
                 {formatNaira(claimableNgn)}
               </p>
             </div>
-            <CheckCircle2 className="w-7 h-7 text-emerald-500 shrink-0" />
+            <FaIcon icon="fa-circle-check" className="text-2xl text-emerald-500 shrink-0" />
           </div>
 
           {claimableNgn < 100 && (
             <div className="p-3 rounded-lg bg-destructive/10 border border-destructive/30 text-xs text-destructive flex items-center gap-2">
-              <AlertCircle className="w-4 h-4 shrink-0" />
+              <FaIcon icon="fa-circle-exclamation" className="shrink-0" />
               Minimum withdrawal amount is ₦100. Deposit funds or win an Open House Prize Room first.
             </div>
           )}
@@ -183,7 +183,7 @@ export const PrizeWithdrawalModal: React.FC<PrizeWithdrawalModalProps> = ({
           {/* Bank Name */}
           <div className="space-y-1.5">
             <Label htmlFor="withdraw-bank" className="flex items-center gap-1.5">
-              <Landmark className="w-4 h-4 text-muted-foreground" />
+              <FaIcon icon="fa-building-columns" className="text-muted-foreground text-xs" />
               Bank / Fintech
             </Label>
             <Select value={bankName} onValueChange={setBankName}>
@@ -251,12 +251,12 @@ export const PrizeWithdrawalModal: React.FC<PrizeWithdrawalModalProps> = ({
             >
               {isSubmitting ? (
                 <>
-                  <Loader2 className="w-4 h-4 mr-2 animate-spin" />
+                  <FaIcon icon="fa-spinner" className="mr-2 fa-spin text-xs" />
                   Submitting...
                 </>
               ) : (
                 <>
-                  <Wallet className="w-4 h-4 mr-2" />
+                  <FaIcon icon="fa-wallet" className="mr-2 text-xs" />
                   Withdraw {formatNaira(requestedAmount)}
                 </>
               )}

@@ -1,9 +1,9 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { motion } from 'framer-motion';
-import { Clock, Check, X, Loader2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { Progress } from '@/components/ui/progress';
+import { FaIcon } from '@/components/ui/fa-icon';
 import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/providers/AuthProvider';
 import ReactMarkdown from 'react-markdown';
@@ -181,7 +181,7 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
           animate={isTimeCritical ? { scale: [1, 1.05, 1] } : {}}
           transition={{ duration: 0.5, repeat: Infinity }}
         >
-          <Clock className="w-5 h-5" />
+          <FaIcon icon="fa-clock" className="text-base" />
           {formatTime(timeRemaining)}
         </motion.div>
       </div>
@@ -242,9 +242,9 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
                     }`}
                   >
                     {showResult && isCorrect ? (
-                      <Check className="w-4 h-4" />
+                      <FaIcon icon="fa-check" className="text-xs" />
                     ) : showResult && isSelected ? (
-                      <X className="w-4 h-4" />
+                      <FaIcon icon="fa-xmark" className="text-xs" />
                     ) : (
                       String.fromCharCode(65 + idx)
                     )}
@@ -280,7 +280,7 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
           disabled={isSubmitting}
           className="bg-veno-primary hover:bg-veno-primary/90"
         >
-          {isSubmitting ? <Loader2 className="w-4 h-4 mr-2 animate-spin" /> : null}
+          {isSubmitting ? <FaIcon icon="fa-spinner" className="mr-2 fa-spin text-xs" /> : null}
           Submit All
         </Button>
       </div>

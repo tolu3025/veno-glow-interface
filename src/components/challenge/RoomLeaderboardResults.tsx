@@ -1,22 +1,5 @@
 import React, { useEffect, useState, useMemo } from 'react';
 import { motion } from 'framer-motion';
-import {
-  Trophy,
-  Crown,
-  Medal,
-  Coins,
-  Home,
-  RotateCcw,
-  CheckCircle2,
-  XCircle,
-  Clock,
-  ChevronDown,
-  ChevronUp,
-  BookOpen,
-  Flag,
-  Banknote,
-  Wallet,
-} from 'lucide-react';
 import confetti from 'canvas-confetti';
 import ReactMarkdown from 'react-markdown';
 import remarkMath from 'remark-math';
@@ -26,6 +9,7 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Avatar, AvatarFallback } from '@/components/ui/avatar';
+import { FaIcon } from '@/components/ui/fa-icon';
 import { CoinService, COIN_REWARDS } from '@/services/coinService';
 import { PrizeRoomService } from '@/services/prizeRoomService';
 import { supabase } from '@/integrations/supabase/client';
@@ -75,7 +59,6 @@ export const RoomLeaderboardResults: React.FC<RoomLeaderboardResultsProps> = ({
   const isWinner = isCompleted && myRank === 1 && sorted.length >= 2;
   const isTopThree = myRank >= 1 && myRank <= 3;
 
-  // Load distributed cash prize allocations for this room + current user's claimable wallet balance
   useEffect(() => {
     if (!room.has_prize_pool) return;
 
@@ -114,7 +97,12 @@ export const RoomLeaderboardResults: React.FC<RoomLeaderboardResultsProps> = ({
       .channel(`room-prizes-${room.id}`)
       .on(
         'postgres_changes',
-        { event: '*', schema: 'public', table: 'prize_payout_allocations', filter: `room_id=eq.${room.id}` },
+        {
+          event: '*',
+          schema: 'public',
+          table: 'prize_payout_allocations',
+          filter: `room_id=eq.${room.id}`,
+        },
         () => loadPrizes()
       )
       .subscribe();
@@ -132,7 +120,6 @@ export const RoomLeaderboardResults: React.FC<RoomLeaderboardResultsProps> = ({
 
   const myPrizeAllocation = allocationByUser.get(currentUserId);
 
-  // Confetti + coin award for multiplayer room winner
   useEffect(() => {
     if (!isCompleted) return;
 
@@ -167,11 +154,10 @@ export const RoomLeaderboardResults: React.FC<RoomLeaderboardResultsProps> = ({
         className="text-center space-y-2"
       >
         <div className="inline-flex items-center justify-center w-16 h-16 rounded-full bg-amber-500/15 mb-1">
-          {myRank === 1 ? (
-            <Crown className="w-9 h-9 text-amber-500" />
-          ) : (
-            <Trophy className="w-9 h-9 text-veno-primary" />
-          )}
+          <FaIcon
+            icon={myRank === 1 ? 'fa-crown' : 'fa-trophy'}
+            className={`text-3xl ${myRank === 1 ? 'text-amber-500' : 'text-veno-primary'}`}
+          />
         </div>
         <h1 className="text-2xl sm:text-3xl font-extrabold">
           {myRank === 1
@@ -204,24 +190,25 @@ export const RoomLeaderboardResults: React.FC<RoomLeaderboardResultsProps> = ({
             </>
           )}
           {coinsAwarded > 0 && (
-            <Badge className="bg-amber-500/20 text-amber-600 dark:text-amber-400 border-amber-500/40 text-sm px-3 py-1 gap-1">
-              <Coins className="w-4 h-4" /> +{coinsAwarded} Coins Earned!
+            <Badge className="bg-amber-500/20 text-amber-600 dark:text-amber-400 border-amber-500/40 text-sm px-3 py-1 gap-1.5">
+              <FaIcon icon="fa-coins" className="text-xs" /> +{coinsAwarded} Coins Earned!
             </Badge>
           )}
         </div>
       </motion.div>
 
-      {/* Cash Prize Winner Banner & Instant Withdrawal CTA */}
+      {/* Cash Prize Winner Banner & Instant Withdrawal CTA (Flat, No Gradients) */}
       {myPrizeAllocation && (
-        <Card className="p-5 border-2 border-emerald-500/60 bg-gradient-to-r from-emerald-500/15 via-amber-500/10 to-background">
+        <Card className="p-5 border-2 border-emerald-500/60 bg-emerald-500/10">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
             <div className="space-y-1">
-              <div className="inline-flex items-center gap-1.5 text-xs font-bold text-emerald-600 dark:text-emerald-400">
-                <Banknote className="w-4 h-4" />
+              <div className="inline-flex items-center gap-1.5 text-xs font-bold text-emerald-700 dark:text-emerald-300">
+                <FaIcon icon="fa-money-bill-wave" />
                 OPEN HOUSE CASH PRIZE WON!
               </div>
               <h3 className="text-xl font-extrabold">
-                You won {formatNaira(myPrizeAllocation.amount_ngn)} ({myPrizeAllocation.share_percent}% share)!
+                You won {formatNaira(myPrizeAllocation.amount_ngn)} (
+                {myPrizeAllocation.share_percent}% share)!
               </h3>
               <p className="text-xs text-muted-foreground">
                 {myPrizeAllocation.status === 'claimable'
@@ -236,7 +223,7 @@ export const RoomLeaderboardResults: React.FC<RoomLeaderboardResultsProps> = ({
                 onClick={() => setShowWithdrawModal(true)}
                 className="bg-emerald-600 hover:bg-emerald-700 text-white font-bold shrink-0"
               >
-                <Wallet className="w-4 h-4 mr-2" />
+                <FaIcon icon="fa-wallet" className="mr-2 text-xs" />
                 Withdraw {formatNaira(claimableWalletNgn)}
               </Button>
             )}
@@ -248,38 +235,35 @@ export const RoomLeaderboardResults: React.FC<RoomLeaderboardResultsProps> = ({
       {stillPlayingCount > 0 && room.status !== 'completed' && (
         <Card className="p-4 border-amber-500/40 bg-amber-500/5 flex flex-col sm:flex-row items-center justify-between gap-3">
           <div className="flex items-center gap-2 text-sm">
-            <Clock className="w-4 h-4 text-amber-500 animate-pulse shrink-0" />
+            <FaIcon icon="fa-clock" className="text-amber-500 animate-pulse shrink-0" />
             <span>
               <strong>{stillPlayingCount}</strong>{' '}
-              {stillPlayingCount === 1 ? 'player is' : 'players are'} still
-              answering — leaderboard updates live!
+              {stillPlayingCount === 1 ? 'player is' : 'players are'} still answering — leaderboard
+              updates live!
             </span>
           </div>
           {isHost && (
             <Button size="sm" variant="outline" onClick={onForceComplete}>
-              <Flag className="w-3.5 h-3.5 mr-1.5" />
+              <FaIcon icon="fa-flag-checkered" className="mr-1.5 text-xs" />
               End Match Now
             </Button>
           )}
         </Card>
       )}
 
-      {/* Top 3 Podium */}
+      {/* Top 3 Podium (Flat, No Gradients) */}
       {topThree.length >= 2 && (
         <div className="grid grid-cols-3 gap-2 sm:gap-4 items-end pt-4">
-          {/* 2nd Place */}
           {topThree[1] && (
             <motion.div
               initial={{ opacity: 0, y: 20 }}
               animate={{ opacity: 1, y: 0 }}
               transition={{ delay: 0.1 }}
-              className="text-center p-3 sm:p-4 rounded-xl border bg-slate-500/10 border-slate-400/40"
+              className="text-center p-3 sm:p-4 rounded-xl border bg-muted/40 border-slate-400/40"
             >
-              <Medal className="w-6 h-6 mx-auto text-slate-400 mb-1" />
-              <div className="text-xs font-bold text-slate-400">#2</div>
-              <div className="font-bold text-sm truncate mt-1">
-                {topThree[1].display_name}
-              </div>
+              <FaIcon icon="fa-medal" className="text-xl text-slate-400 mb-1" />
+              <div className="text-xs font-bold text-slate-500 dark:text-slate-300">#2</div>
+              <div className="font-bold text-sm truncate mt-1">{topThree[1].display_name}</div>
               <div className="font-mono text-sm font-extrabold text-veno-primary mt-1">
                 {topThree[1].score} pts
               </div>
@@ -289,19 +273,20 @@ export const RoomLeaderboardResults: React.FC<RoomLeaderboardResultsProps> = ({
             </motion.div>
           )}
 
-          {/* 1st Place */}
           {topThree[0] && (
             <motion.div
               initial={{ opacity: 0, y: 20 }}
               animate={{ opacity: 1, y: 0 }}
-              className="text-center p-4 sm:p-5 rounded-xl border-2 bg-gradient-to-b from-amber-500/20 to-amber-500/5 border-amber-500/60 -mt-3 shadow-md"
+              className="text-center p-4 sm:p-5 rounded-xl border-2 bg-amber-500/10 border-amber-500/60 -mt-3 shadow-sm"
             >
-              <Crown className="w-8 h-8 mx-auto text-amber-500 mb-1" />
-              <div className="text-xs font-extrabold text-amber-500">#1 WINNER</div>
+              <FaIcon icon="fa-crown" className="text-2xl text-amber-500 mb-1" />
+              <div className="text-xs font-extrabold text-amber-600 dark:text-amber-400">
+                #1 WINNER
+              </div>
               <div className="font-extrabold text-base truncate mt-1">
                 {topThree[0].display_name}
               </div>
-              <div className="font-mono text-lg font-black text-amber-500 mt-1">
+              <div className="font-mono text-lg font-black text-amber-600 dark:text-amber-400 mt-1">
                 {topThree[0].score} pts
               </div>
               <div className="text-xs text-muted-foreground">
@@ -310,19 +295,16 @@ export const RoomLeaderboardResults: React.FC<RoomLeaderboardResultsProps> = ({
             </motion.div>
           )}
 
-          {/* 3rd Place */}
           {topThree[2] ? (
             <motion.div
               initial={{ opacity: 0, y: 20 }}
               animate={{ opacity: 1, y: 0 }}
               transition={{ delay: 0.2 }}
-              className="text-center p-3 sm:p-4 rounded-xl border bg-orange-700/10 border-orange-500/30"
+              className="text-center p-3 sm:p-4 rounded-xl border bg-orange-500/10 border-orange-500/30"
             >
-              <Medal className="w-6 h-6 mx-auto text-orange-500 mb-1" />
+              <FaIcon icon="fa-medal" className="text-xl text-orange-500 mb-1" />
               <div className="text-xs font-bold text-orange-500">#3</div>
-              <div className="font-bold text-sm truncate mt-1">
-                {topThree[2].display_name}
-              </div>
+              <div className="font-bold text-sm truncate mt-1">{topThree[2].display_name}</div>
               <div className="font-mono text-sm font-extrabold text-veno-primary mt-1">
                 {topThree[2].score} pts
               </div>
@@ -340,9 +322,10 @@ export const RoomLeaderboardResults: React.FC<RoomLeaderboardResultsProps> = ({
       <Card className="veno-card">
         <CardHeader className="pb-3">
           <CardTitle className="text-lg flex items-center gap-2">
-            <Trophy className="w-5 h-5 text-amber-500" />
-            Room Leaderboard ({sorted.length}{' '}
-            {sorted.length === 1 ? 'Player' : 'Players'})
+            <FaIcon icon="fa-trophy" className="text-amber-500" />
+            <span>
+              Room Leaderboard ({sorted.length} {sorted.length === 1 ? 'Player' : 'Players'})
+            </span>
           </CardTitle>
         </CardHeader>
         <CardContent className="space-y-2">
@@ -352,9 +335,7 @@ export const RoomLeaderboardResults: React.FC<RoomLeaderboardResultsProps> = ({
               <div
                 key={p.id}
                 className={`flex items-center justify-between gap-3 p-3 rounded-xl border ${
-                  isMe
-                    ? 'border-veno-primary/60 bg-veno-primary/10'
-                    : 'border-border bg-muted/30'
+                  isMe ? 'border-veno-primary/60 bg-veno-primary/10' : 'border-border bg-muted/30'
                 }`}
               >
                 <div className="flex items-center gap-3 min-w-0">
@@ -400,9 +381,7 @@ export const RoomLeaderboardResults: React.FC<RoomLeaderboardResultsProps> = ({
                 </div>
 
                 <div className="text-right shrink-0">
-                  <div className="font-mono font-bold text-base text-veno-primary">
-                    {p.score}
-                  </div>
+                  <div className="font-mono font-bold text-base text-veno-primary">{p.score}</div>
                   {allocationByUser.get(p.user_id) ? (
                     <div className="text-xs font-extrabold text-emerald-600 dark:text-emerald-400">
                       +{formatNaira(allocationByUser.get(p.user_id)!.amount_ngn)}
@@ -426,14 +405,13 @@ export const RoomLeaderboardResults: React.FC<RoomLeaderboardResultsProps> = ({
           >
             <div className="flex items-center justify-between">
               <CardTitle className="text-base flex items-center gap-2">
-                <BookOpen className="w-5 h-5 text-veno-primary" />
-                Review Verified Answers & Explanations ({room.questions.length})
+                <FaIcon icon="fa-book-open" className="text-veno-primary" />
+                <span>Review Verified Answers &amp; Explanations ({room.questions.length})</span>
               </CardTitle>
-              {showReview ? (
-                <ChevronUp className="w-5 h-5 text-muted-foreground" />
-              ) : (
-                <ChevronDown className="w-5 h-5 text-muted-foreground" />
-              )}
+              <FaIcon
+                icon={showReview ? 'fa-chevron-up' : 'fa-chevron-down'}
+                className="text-muted-foreground text-sm"
+              />
             </div>
           </CardHeader>
 
@@ -447,12 +425,13 @@ export const RoomLeaderboardResults: React.FC<RoomLeaderboardResultsProps> = ({
                     key={idx}
                     className="p-4 rounded-xl border border-border bg-muted/20 space-y-2.5"
                   >
-                    <div className="flex items-start gap-2">
-                      {gotRight ? (
-                        <CheckCircle2 className="w-5 h-5 text-green-500 shrink-0 mt-0.5" />
-                      ) : (
-                        <XCircle className="w-5 h-5 text-destructive shrink-0 mt-0.5" />
-                      )}
+                    <div className="flex items-start gap-2.5">
+                      <FaIcon
+                        icon={gotRight ? 'fa-circle-check' : 'fa-circle-xmark'}
+                        className={`text-base shrink-0 mt-0.5 ${
+                          gotRight ? 'text-emerald-500' : 'text-destructive'
+                        }`}
+                      />
                       <div className="flex-1 min-w-0 prose prose-sm dark:prose-invert max-w-none break-words [&>p]:m-0">
                         <span className="font-bold mr-1">Q{idx + 1}.</span>
                         <ReactMarkdown remarkPlugins={[remarkMath]} rehypePlugins={[rehypeKatex]}>
@@ -468,12 +447,12 @@ export const RoomLeaderboardResults: React.FC<RoomLeaderboardResultsProps> = ({
                           {q.options[picked]}
                         </div>
                       )}
-                      <div className="text-green-600 dark:text-green-400">
+                      <div className="text-emerald-600 dark:text-emerald-400">
                         <strong>Correct answer:</strong> {String.fromCharCode(65 + q.answer)}.{' '}
                         {q.options[q.answer]}
                       </div>
                       {q.explanation && (
-                        <div className="mt-2 p-2.5 rounded-lg bg-background/80 border text-xs text-muted-foreground prose prose-xs dark:prose-invert max-w-none break-words [&>p]:m-0">
+                        <div className="mt-2 p-2.5 rounded-lg bg-background border text-xs text-muted-foreground prose prose-xs dark:prose-invert max-w-none break-words [&>p]:m-0">
                           <ReactMarkdown remarkPlugins={[remarkMath]} rehypePlugins={[rehypeKatex]}>
                             {formatMathForMarkdown(q.explanation)}
                           </ReactMarkdown>
@@ -491,14 +470,14 @@ export const RoomLeaderboardResults: React.FC<RoomLeaderboardResultsProps> = ({
       {/* Action Buttons */}
       <div className="flex flex-col sm:flex-row gap-3 pb-6">
         <Button variant="outline" onClick={onBackToHub} className="flex-1">
-          <Home className="w-4 h-4 mr-2" />
+          <FaIcon icon="fa-house" className="mr-2 text-xs" />
           Back to Open Rooms
         </Button>
         <Button
           onClick={onCreateNewRoom}
-          className="flex-1 bg-veno-primary hover:bg-veno-primary/90"
+          className="flex-1 bg-veno-primary hover:bg-veno-primary/90 text-white"
         >
-          <RotateCcw className="w-4 h-4 mr-2" />
+          <FaIcon icon="fa-rotate-right" className="mr-2 text-xs" />
           Host Another Room
         </Button>
       </div>

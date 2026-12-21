@@ -1,9 +1,8 @@
-
 import React from 'react';
 import { Outlet, NavLink } from 'react-router-dom';
 import { useAuth } from '@/providers/AuthProvider';
 import { Button } from '@/components/ui/button';
-import { Settings, User, Home, HelpCircle, FileText, Users, UserMinus, Upload, BookOpen, Wifi, Wallet } from 'lucide-react';
+import { FaIcon } from '@/components/ui/fa-icon';
 
 const AdminLayout = () => {
   const { user } = useAuth();
@@ -27,129 +26,129 @@ const AdminLayout = () => {
           <h1 className="text-xl font-bold">Admin Dashboard</h1>
           <p className="text-sm text-slate-400">Manage your application</p>
         </div>
-        
+
         <nav className="space-y-2">
-          <NavLink 
-            to="/admin" 
-            end 
-            className={({ isActive }) => 
+          <NavLink
+            to="/admin"
+            end
+            className={({ isActive }) =>
               `flex items-center p-2 rounded-lg ${
                 isActive ? 'bg-slate-800 text-white' : 'text-slate-300 hover:bg-slate-800'
               }`
             }
           >
-            <Home size={18} className="mr-2" />
+            <FaIcon icon="fa-house" className="mr-2.5 w-4 text-sm" />
             Dashboard
           </NavLink>
-          
-          <NavLink 
-            to="/admin/users" 
-            className={({ isActive }) => 
+
+          <NavLink
+            to="/admin/users"
+            className={({ isActive }) =>
               `flex items-center p-2 rounded-lg ${
                 isActive ? 'bg-slate-800 text-white' : 'text-slate-300 hover:bg-slate-800'
               }`
             }
           >
-            <User size={18} className="mr-2" />
+            <FaIcon icon="fa-user" className="mr-2.5 w-4 text-sm" />
             Users
           </NavLink>
 
-          <NavLink 
-            to="/admin/user-management" 
-            className={({ isActive }) => 
+          <NavLink
+            to="/admin/user-management"
+            className={({ isActive }) =>
               `flex items-center p-2 rounded-lg ${
                 isActive ? 'bg-slate-800 text-white' : 'text-slate-300 hover:bg-slate-800'
               }`
             }
           >
-            <UserMinus size={18} className="mr-2" />
+            <FaIcon icon="fa-user-gear" className="mr-2.5 w-4 text-sm" />
             User Management
           </NavLink>
 
-          <NavLink 
-            to="/admin/questions" 
-            className={({ isActive }) => 
+          <NavLink
+            to="/admin/questions"
+            className={({ isActive }) =>
               `flex items-center p-2 rounded-lg ${
                 isActive ? 'bg-slate-800 text-white' : 'text-slate-300 hover:bg-slate-800'
               }`
             }
           >
-            <HelpCircle size={18} className="mr-2" />
+            <FaIcon icon="fa-circle-question" className="mr-2.5 w-4 text-sm" />
             Questions
           </NavLink>
 
-          <NavLink 
-            to="/admin/past-questions" 
-            className={({ isActive }) => 
+          <NavLink
+            to="/admin/past-questions"
+            className={({ isActive }) =>
               `flex items-center p-2 rounded-lg ${
                 isActive ? 'bg-slate-800 text-white' : 'text-slate-300 hover:bg-slate-800'
               }`
             }
           >
-            <Upload size={18} className="mr-2" />
+            <FaIcon icon="fa-upload" className="mr-2.5 w-4 text-sm" />
             Past Questions
           </NavLink>
 
-          <NavLink 
-            to="/admin/course-materials" 
-            className={({ isActive }) => 
+          <NavLink
+            to="/admin/course-materials"
+            className={({ isActive }) =>
               `flex items-center p-2 rounded-lg ${
                 isActive ? 'bg-slate-800 text-white' : 'text-slate-300 hover:bg-slate-800'
               }`
             }
           >
-            <BookOpen size={18} className="mr-2" />
+            <FaIcon icon="fa-book-open" className="mr-2.5 w-4 text-sm" />
             Course Materials
           </NavLink>
 
-          <NavLink 
-            to="/admin/data-requests" 
-            className={({ isActive }) => 
+          <NavLink
+            to="/admin/data-requests"
+            className={({ isActive }) =>
               `flex items-center p-2 rounded-lg ${
                 isActive ? 'bg-slate-800 text-white' : 'text-slate-300 hover:bg-slate-800'
               }`
             }
           >
-            <Wifi size={18} className="mr-2" />
+            <FaIcon icon="fa-wifi" className="mr-2.5 w-4 text-sm" />
             Data Requests
           </NavLink>
 
-          <NavLink 
-            to="/admin/withdrawals" 
-            className={({ isActive }) => 
+          <NavLink
+            to="/admin/withdrawals"
+            className={({ isActive }) =>
               `flex items-center p-2 rounded-lg ${
                 isActive ? 'bg-slate-800 text-white' : 'text-slate-300 hover:bg-slate-800'
               }`
             }
           >
-            <Wallet size={18} className="mr-2" />
+            <FaIcon icon="fa-wallet" className="mr-2.5 w-4 text-sm" />
             Withdrawal Requests
           </NavLink>
-          
-          <NavLink 
+
+          <NavLink
             to="/admin/assign-admin"
-            className={({ isActive }) => 
+            className={({ isActive }) =>
               `flex items-center p-2 rounded-lg ${
                 isActive ? 'bg-slate-800 text-white' : 'text-slate-300 hover:bg-slate-800'
               }`
             }
           >
-            <Settings size={18} className="mr-2" />
+            <FaIcon icon="fa-gear" className="mr-2.5 w-4 text-sm" />
             Assign Admin
           </NavLink>
         </nav>
-        
+
         <div className="mt-auto pt-5 border-t border-slate-800 mt-8">
-          <Button 
-            variant="outline" 
-            onClick={() => window.location.href = '/'} 
+          <Button
+            variant="outline"
+            onClick={() => (window.location.href = '/')}
             className="w-full text-zinc-950"
           >
             Back to Site
           </Button>
         </div>
       </div>
-      
+
       {/* Content */}
       <div className="flex-1 p-8">
         <Outlet />

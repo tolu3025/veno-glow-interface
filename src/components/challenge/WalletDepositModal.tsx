@@ -1,5 +1,4 @@
 import React, { useState } from 'react';
-import { Wallet, PlusCircle, Loader2, ShieldCheck } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
@@ -11,6 +10,7 @@ import {
 } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { FaIcon } from '@/components/ui/fa-icon';
 import { PrizeRoomService } from '@/services/prizeRoomService';
 import { formatNaira } from '@/types/challengeRoom';
 import { toast } from '@/hooks/use-toast';
@@ -62,8 +62,8 @@ export const WalletDepositModal: React.FC<WalletDepositModalProps> = ({
       <DialogContent className="sm:max-w-md">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2 text-lg">
-            <Wallet className="w-5 h-5 text-veno-primary" />
-            Deposit Funds to Student Wallet
+            <FaIcon icon="fa-wallet" className="text-veno-primary" />
+            <span>Deposit Funds to Student Wallet</span>
           </DialogTitle>
           <DialogDescription>
             Top up your Veno Cash Wallet via Flutterwave (Card, Bank Transfer, or USSD). Use your balance to host Open House Prize Rooms instantly or withdraw anytime.
@@ -114,7 +114,7 @@ export const WalletDepositModal: React.FC<WalletDepositModalProps> = ({
           </div>
 
           <div className="p-3 rounded-lg bg-emerald-500/10 border border-emerald-500/25 text-xs text-emerald-700 dark:text-emerald-300 flex items-start gap-2">
-            <ShieldCheck className="w-4 h-4 shrink-0 mt-0.5" />
+            <FaIcon icon="fa-shield-halved" className="shrink-0 mt-0.5 text-sm" />
             <span>
               Secured by Flutterwave. Your wallet is credited automatically as soon as your payment confirms.
             </span>
@@ -131,12 +131,12 @@ export const WalletDepositModal: React.FC<WalletDepositModalProps> = ({
             >
               {isSubmitting ? (
                 <>
-                  <Loader2 className="w-4 h-4 mr-2 animate-spin" />
+                  <FaIcon icon="fa-spinner" className="mr-2 fa-spin text-xs" />
                   Connecting...
                 </>
               ) : (
                 <>
-                  <PlusCircle className="w-4 h-4 mr-2" />
+                  <FaIcon icon="fa-circle-plus" className="mr-2 text-xs" />
                   Deposit {formatNaira(numericAmount)}
                 </>
               )}

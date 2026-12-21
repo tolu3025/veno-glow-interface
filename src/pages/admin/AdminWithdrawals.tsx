@@ -4,6 +4,7 @@ import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { FaIcon } from '@/components/ui/fa-icon';
 import {
   Table,
   TableBody,
@@ -20,18 +21,6 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
-import {
-  Wallet,
-  RefreshCw,
-  Search,
-  Copy,
-  CheckCircle2,
-  Clock,
-  XCircle,
-  Loader2,
-  Send,
-  Banknote,
-} from 'lucide-react';
 import { supabase } from '@/integrations/supabase/client';
 import { PrizeRoomService } from '@/services/prizeRoomService';
 import { PrizeWithdrawalRequest, formatNaira } from '@/types/challengeRoom';
@@ -179,7 +168,7 @@ const AdminWithdrawals: React.FC = () => {
       toast.success(
         actionMode === 'paid'
           ? `Marked ${formatNaira(actionRequest.amount_ngn)} payout to ${actionRequest.account_name} as Paid`
-          : `Rejected request — ${formatNaira(actionRequest.amount_ngn)} returned to winner's claimable balance`
+          : `Rejected request — ${formatNaira(actionRequest.amount_ngn)} refunded to student's wallet`
       );
       setActionRequest(null);
       setActionMode(null);
@@ -194,16 +183,19 @@ const AdminWithdrawals: React.FC = () => {
     <div className="space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <h1 className="text-3xl font-bold tracking-tight flex items-center gap-2">
-            <Wallet className="h-7 w-7 text-emerald-500" />
-            Prize Withdrawal Requests
+          <h1 className="text-2xl sm:text-3xl font-bold tracking-tight flex items-center gap-2.5">
+            <FaIcon icon="fa-wallet" className="text-emerald-500" />
+            <span>Prize Withdrawal Requests</span>
           </h1>
           <p className="text-muted-foreground">
-            Review Open House cash prize winners&apos; bank transfer requests and mark payouts as settled.
+            Process student wallet &amp; Open House cash prize withdrawals (10 min – 1 hr target SLA).
           </p>
         </div>
         <Button variant="outline" onClick={() => void loadRequests()} disabled={loading}>
-          <RefreshCw className={`h-4 w-4 mr-2 ${loading ? 'animate-spin' : ''}`} />
+          <FaIcon
+            icon="fa-arrows-rotate"
+            className={`mr-2 text-xs ${loading ? 'fa-spin' : ''}`}
+          />
           Refresh
         </Button>
       </div>
@@ -213,7 +205,7 @@ const AdminWithdrawals: React.FC = () => {
         <Card>
           <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
             <CardTitle className="text-sm font-medium">Pending Payouts</CardTitle>
-            <Clock className="h-4 w-4 text-amber-500" />
+            <FaIcon icon="fa-clock" className="text-amber-500" />
           </CardHeader>
           <CardContent>
             <div className="text-2xl font-bold">{stats.pendingCount}</div>
@@ -226,7 +218,7 @@ const AdminWithdrawals: React.FC = () => {
         <Card>
           <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
             <CardTitle className="text-sm font-medium">Total Paid Out</CardTitle>
-            <CheckCircle2 className="h-4 w-4 text-emerald-500" />
+            <FaIcon icon="fa-circle-check" className="text-emerald-500" />
           </CardHeader>
           <CardContent>
             <div className="text-2xl font-bold text-emerald-600 dark:text-emerald-400">
@@ -239,22 +231,22 @@ const AdminWithdrawals: React.FC = () => {
         <Card>
           <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
             <CardTitle className="text-sm font-medium">Rejected / Refunded</CardTitle>
-            <XCircle className="h-4 w-4 text-red-500" />
+            <FaIcon icon="fa-circle-xmark" className="text-red-500" />
           </CardHeader>
           <CardContent>
             <div className="text-2xl font-bold">{stats.rejectedCount}</div>
-            <p className="text-xs text-muted-foreground">Returned to winners&apos; wallets</p>
+            <p className="text-xs text-muted-foreground">Returned to students&apos; wallets</p>
           </CardContent>
         </Card>
 
         <Card>
           <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
             <CardTitle className="text-sm font-medium">All Requests</CardTitle>
-            <Banknote className="h-4 w-4 text-muted-foreground" />
+            <FaIcon icon="fa-money-bill-wave" className="text-muted-foreground" />
           </CardHeader>
           <CardContent>
             <div className="text-2xl font-bold">{stats.totalCount}</div>
-            <p className="text-xs text-muted-foreground">All-time Open House claims</p>
+            <p className="text-xs text-muted-foreground">All-time wallet withdrawals</p>
           </CardContent>
         </Card>
       </div>
@@ -262,17 +254,20 @@ const AdminWithdrawals: React.FC = () => {
       {/* Payout Queue Table */}
       <Card>
         <CardHeader>
-          <CardTitle>Winner Payout Queue</CardTitle>
+          <CardTitle>Student Payout Queue</CardTitle>
           <CardDescription>
-            Transfer the exact Naira amount to the winner&apos;s bank account, then click Mark Paid and save the bank reference.
+            Transfer the exact Naira amount to the student&apos;s bank account within 10 mins – 1 hr, then click Mark Paid and save the bank reference.
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
           <div className="flex flex-col md:flex-row gap-3 justify-between">
             <div className="relative flex-1 max-w-md">
-              <Search className="h-4 w-4 absolute left-3 top-3 text-muted-foreground" />
+              <FaIcon
+                icon="fa-magnifying-glass"
+                className="text-xs absolute left-3 top-3.5 text-muted-foreground"
+              />
               <Input
-                placeholder="Search winner, bank, account number, or ref..."
+                placeholder="Search student, bank, account number, or ref..."
                 value={searchTerm}
                 onChange={(e) => setSearchTerm(e.target.value)}
                 className="pl-9"
@@ -298,7 +293,7 @@ const AdminWithdrawals: React.FC = () => {
 
           {loading ? (
             <div className="flex items-center justify-center py-12">
-              <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
+              <FaIcon icon="fa-spinner" className="text-2xl fa-spin text-muted-foreground" />
             </div>
           ) : filteredRequests.length === 0 ? (
             <div className="text-center py-12 text-muted-foreground">
@@ -309,8 +304,8 @@ const AdminWithdrawals: React.FC = () => {
               <Table>
                 <TableHeader>
                   <TableRow>
-                    <TableHead>Winner</TableHead>
-                    <TableHead>Bank & Account</TableHead>
+                    <TableHead>Student</TableHead>
+                    <TableHead>Bank &amp; Account</TableHead>
                     <TableHead>Account Name</TableHead>
                     <TableHead>Amount</TableHead>
                     <TableHead>Status</TableHead>
@@ -354,7 +349,7 @@ const AdminWithdrawals: React.FC = () => {
                               }
                               title="Copy account number"
                             >
-                              <Copy className="h-3 w-3" />
+                              <FaIcon icon="fa-copy" className="text-[11px]" />
                             </Button>
                           </div>
                         </TableCell>
@@ -393,7 +388,7 @@ const AdminWithdrawals: React.FC = () => {
                                   className="bg-emerald-600 hover:bg-emerald-700 text-white"
                                   onClick={() => openActionDialog(req, 'paid')}
                                 >
-                                  <Send className="h-3.5 w-3.5 mr-1" />
+                                  <FaIcon icon="fa-paper-plane" className="mr-1.5 text-xs" />
                                   Mark Paid
                                 </Button>
                                 <Button
@@ -477,8 +472,8 @@ const AdminWithdrawals: React.FC = () => {
               />
               <p className="text-xs text-muted-foreground">
                 Rejecting automatically returns{' '}
-                <strong>{formatNaira(actionRequest?.amount_ngn || 0)}</strong> to the winner&apos;s
-                claimable prize balance so they can submit corrected details.
+                <strong>{formatNaira(actionRequest?.amount_ngn || 0)}</strong> to the student&apos;s
+                available wallet balance so they can submit corrected details.
               </p>
             </div>
           )}
@@ -499,7 +494,7 @@ const AdminWithdrawals: React.FC = () => {
               onClick={() => void handleConfirmDialog()}
               disabled={Boolean(submittingId)}
             >
-              {submittingId ? <Loader2 className="h-4 w-4 mr-2 animate-spin" /> : null}
+              {submittingId ? <FaIcon icon="fa-spinner" className="mr-2 fa-spin text-xs" /> : null}
               {actionMode === 'paid' ? 'Confirm Paid' : 'Reject & Refund Balance'}
             </Button>
           </DialogFooter>

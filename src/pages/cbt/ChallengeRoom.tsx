@@ -1,8 +1,8 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
-import { Loader2, AlertCircle, ArrowLeft, Gamepad2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
+import { FaIcon } from '@/components/ui/fa-icon';
 import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/providers/AuthProvider';
 import { toast } from '@/hooks/use-toast';
@@ -288,7 +288,7 @@ const ChallengeRoomPage: React.FC = () => {
   if (authLoading || isLoading) {
     return (
       <div className="min-h-[70vh] flex flex-col items-center justify-center gap-3">
-        <Loader2 className="w-8 h-8 animate-spin text-veno-primary" />
+        <FaIcon icon="fa-spinner" className="text-3xl fa-spin text-veno-primary" />
         <p className="text-sm text-muted-foreground">Entering room {normalizedCode}...</p>
       </div>
     );
@@ -301,7 +301,7 @@ const ChallengeRoomPage: React.FC = () => {
         <Card className="max-w-md w-full">
           <CardContent className="pt-6 text-center space-y-4">
             <div className="w-16 h-16 mx-auto rounded-full bg-veno-primary/15 flex items-center justify-center">
-              <Gamepad2 className="w-8 h-8 text-veno-primary" />
+              <FaIcon icon="fa-gamepad" className="text-3xl text-veno-primary" />
             </div>
             <h2 className="text-xl font-bold">Join Multiplayer Game Room</h2>
             <p className="text-sm text-muted-foreground">
@@ -310,7 +310,7 @@ const ChallengeRoomPage: React.FC = () => {
               compete live on the leaderboard!
             </p>
             <Button
-              className="w-full bg-veno-primary hover:bg-veno-primary/90"
+              className="w-full bg-veno-primary hover:bg-veno-primary/90 text-white"
               onClick={() => navigate(`/auth?returnTo=${encodeURIComponent(returnPath)}`)}
             >
               Sign In to Join Room
@@ -326,16 +326,16 @@ const ChallengeRoomPage: React.FC = () => {
       <div className="min-h-[70vh] flex items-center justify-center p-4">
         <Card className="max-w-md w-full">
           <CardContent className="pt-6 text-center space-y-4">
-            <AlertCircle className="w-14 h-14 mx-auto text-destructive" />
+            <FaIcon icon="fa-circle-exclamation" className="text-5xl text-destructive" />
             <h2 className="text-xl font-bold">Room Unavailable</h2>
             <p className="text-sm text-muted-foreground">
               {error || 'This game room could not be found.'}
             </p>
             <Button
               onClick={() => navigate('/cbt/streak-challenge')}
-              className="bg-veno-primary hover:bg-veno-primary/90"
+              className="bg-veno-primary hover:bg-veno-primary/90 text-white"
             >
-              <ArrowLeft className="w-4 h-4 mr-2" />
+              <FaIcon icon="fa-arrow-left" className="mr-2 text-xs" />
               Back to Open Rooms
             </Button>
           </CardContent>
@@ -358,7 +358,7 @@ const ChallengeRoomPage: React.FC = () => {
             size="sm"
             onClick={() => navigate('/cbt/streak-challenge')}
           >
-            <ArrowLeft className="w-4 h-4 mr-1.5" />
+            <FaIcon icon="fa-arrow-left" className="mr-1.5 text-xs" />
             All Open Rooms
           </Button>
         </div>

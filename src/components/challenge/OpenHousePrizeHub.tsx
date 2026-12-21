@@ -1,26 +1,10 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { motion } from 'framer-motion';
-import {
-  Banknote,
-  Trophy,
-  Wallet,
-  Users,
-  Clock,
-  Crown,
-  BookOpen,
-  Plus,
-  PlusCircle,
-  RefreshCw,
-  CheckCircle2,
-  AlertCircle,
-  ShieldCheck,
-  ArrowUpRight,
-  ArrowDownLeft,
-} from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
+import { FaIcon } from '@/components/ui/fa-icon';
 import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/providers/AuthProvider';
 import {
@@ -191,14 +175,14 @@ export const OpenHousePrizeHub: React.FC<OpenHousePrizeHubProps> = ({
 
   return (
     <div className="space-y-6">
-      {/* Personal Student Cash Wallet Card */}
+      {/* Personal Student Cash Wallet Card (Flat, No Gradients) */}
       <Card className="veno-card border-emerald-500/40 overflow-hidden">
-        <div className="bg-gradient-to-r from-emerald-500/15 via-veno-primary/10 to-amber-500/10 p-5 border-b border-border/60">
+        <div className="bg-emerald-500/10 p-5 border-b border-border/60">
           <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
             <div className="space-y-1">
-              <div className="inline-flex items-center gap-1.5 text-xs font-bold text-emerald-600 dark:text-emerald-400">
-                <Wallet className="w-4 h-4" />
-                MY STUDENT CASH WALLET
+              <div className="inline-flex items-center gap-2 text-xs font-bold text-emerald-600 dark:text-emerald-400">
+                <FaIcon icon="fa-wallet" />
+                <span>MY STUDENT CASH WALLET</span>
               </div>
               <div className="text-3xl sm:text-4xl font-black tracking-tight text-foreground">
                 {formatNaira(wallet.availableBalanceNgn)}
@@ -213,7 +197,7 @@ export const OpenHousePrizeHub: React.FC<OpenHousePrizeHubProps> = ({
                 onClick={() => setShowDepositModal(true)}
                 className="bg-veno-primary hover:bg-veno-primary/90 text-white font-semibold"
               >
-                <PlusCircle className="w-4 h-4 mr-1.5" />
+                <FaIcon icon="fa-circle-plus" className="mr-1.5 text-sm" />
                 Deposit (₦)
               </Button>
               <Button
@@ -221,7 +205,7 @@ export const OpenHousePrizeHub: React.FC<OpenHousePrizeHubProps> = ({
                 disabled={wallet.availableBalanceNgn < 100}
                 className="bg-emerald-600 hover:bg-emerald-700 text-white font-semibold"
               >
-                <ArrowUpRight className="w-4 h-4 mr-1.5" />
+                <FaIcon icon="fa-arrow-up-right-from-square" className="mr-1.5 text-xs" />
                 Withdraw
               </Button>
               <Button
@@ -231,14 +215,17 @@ export const OpenHousePrizeHub: React.FC<OpenHousePrizeHubProps> = ({
                 disabled={isRefreshing}
                 title="Refresh wallet & rooms"
               >
-                <RefreshCw className={`w-4 h-4 ${isRefreshing ? 'animate-spin' : ''}`} />
+                <FaIcon
+                  icon="fa-arrows-rotate"
+                  className={`text-sm ${isRefreshing ? 'fa-spin' : ''}`}
+                />
               </Button>
             </div>
           </div>
 
           {/* Clear 10 min - 1 hr Withdrawal Notice */}
           <div className="mt-4 p-2.5 rounded-lg bg-amber-500/15 border border-amber-500/35 text-xs text-amber-800 dark:text-amber-200 flex items-center gap-2">
-            <Clock className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" />
+            <FaIcon icon="fa-clock" className="text-amber-600 dark:text-amber-400 shrink-0" />
             <span>
               <strong>Withdrawal Notice:</strong> Withdrawals land in your Nigerian bank account between <strong>10 minutes and 1 hour</strong> after request.
             </span>
@@ -296,11 +283,10 @@ export const OpenHousePrizeHub: React.FC<OpenHousePrizeHubProps> = ({
                               : 'bg-orange-500/15 text-orange-600 dark:text-orange-400'
                           }`}
                         >
-                          {isCredit ? (
-                            <ArrowDownLeft className="w-4 h-4" />
-                          ) : (
-                            <ArrowUpRight className="w-4 h-4" />
-                          )}
+                          <FaIcon
+                            icon={isCredit ? 'fa-arrow-down' : 'fa-arrow-up'}
+                            className="text-xs"
+                          />
                         </div>
                         <div className="min-w-0">
                           <div className="font-medium text-xs sm:text-sm truncate">
@@ -356,20 +342,20 @@ export const OpenHousePrizeHub: React.FC<OpenHousePrizeHubProps> = ({
                         {req.account_name} • {new Date(req.created_at).toLocaleString()}
                       </div>
                       {(req.status === 'pending' || req.status === 'processing') && (
-                        <div className="text-[11px] text-amber-600 dark:text-amber-400 mt-0.5 flex items-center gap-1">
-                          <Clock className="w-3 h-3" />
+                        <div className="text-[11px] text-amber-600 dark:text-amber-400 mt-0.5 flex items-center gap-1.5">
+                          <FaIcon icon="fa-clock" className="text-[10px]" />
                           Expected arrival: 10 mins – 1 hr
                         </div>
                       )}
                       {req.payout_reference && req.status === 'paid' && (
-                        <div className="text-xs text-emerald-600 dark:text-emerald-400 mt-0.5 flex items-center gap-1">
-                          <CheckCircle2 className="w-3.5 h-3.5" />
+                        <div className="text-xs text-emerald-600 dark:text-emerald-400 mt-0.5 flex items-center gap-1.5">
+                          <FaIcon icon="fa-circle-check" className="text-xs" />
                           Ref: {req.payout_reference}
                         </div>
                       )}
                       {req.admin_note && req.status === 'rejected' && (
-                        <div className="text-xs text-destructive mt-0.5 flex items-center gap-1">
-                          <AlertCircle className="w-3.5 h-3.5" />
+                        <div className="text-xs text-destructive mt-0.5 flex items-center gap-1.5">
+                          <FaIcon icon="fa-circle-exclamation" className="text-xs" />
                           Note: {req.admin_note} (refunded to wallet)
                         </div>
                       )}
@@ -390,18 +376,18 @@ export const OpenHousePrizeHub: React.FC<OpenHousePrizeHubProps> = ({
         </CardContent>
       </Card>
 
-      {/* Open House Cash Prize Hero Banner */}
-      <Card className="overflow-hidden border-amber-500/40 bg-gradient-to-br from-amber-500/15 via-emerald-500/10 to-background">
+      {/* Open House Cash Prize Hero Banner (Flat, No Gradients) */}
+      <Card className="overflow-hidden border-amber-500/40 bg-amber-500/5">
         <CardContent className="p-5 sm:p-6">
           <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
             <div className="space-y-1.5">
-              <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-amber-500/20 text-amber-600 dark:text-amber-400 text-xs font-bold">
-                <ShieldCheck className="w-3.5 h-3.5" />
+              <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-amber-500/20 text-amber-700 dark:text-amber-300 text-xs font-bold">
+                <FaIcon icon="fa-shield-halved" className="text-xs" />
                 Verified Escrow Cash Prizes
               </div>
               <h2 className="text-xl sm:text-2xl font-extrabold flex items-center gap-2">
-                <Banknote className="w-6 h-6 text-emerald-500 shrink-0" />
-                Open House Money Prize Arena
+                <FaIcon icon="fa-money-bill-wave" className="text-emerald-500 shrink-0" />
+                <span>Open House Money Prize Arena</span>
               </h2>
               <p className="text-sm text-muted-foreground max-w-xl">
                 Host a cash prize room using your wallet balance or direct Flutterwave deposit. Winners receive their share straight into their Cash Wallet automatically!
@@ -409,9 +395,9 @@ export const OpenHousePrizeHub: React.FC<OpenHousePrizeHubProps> = ({
             </div>
             <Button
               onClick={onHostPrizeRoomClick}
-              className="bg-gradient-to-r from-amber-500 to-emerald-600 hover:from-amber-600 hover:to-emerald-700 text-white font-bold shrink-0"
+              className="bg-amber-600 hover:bg-amber-700 text-white font-bold shrink-0"
             >
-              <Plus className="w-4 h-4 mr-1.5" />
+              <FaIcon icon="fa-plus" className="mr-1.5 text-xs" />
               Host Cash Prize Room
             </Button>
           </div>
@@ -422,9 +408,9 @@ export const OpenHousePrizeHub: React.FC<OpenHousePrizeHubProps> = ({
       <Card className="veno-card">
         <CardHeader className="pb-3">
           <CardTitle className="flex items-center gap-2 text-lg">
-            <Trophy className="w-5 h-5 text-amber-500" />
-            Live Funded Cash Prize Rooms
-            <Badge className="bg-amber-500/20 text-amber-600 dark:text-amber-400 border-amber-500/40 ml-1">
+            <FaIcon icon="fa-trophy" className="text-amber-500" />
+            <span>Live Funded Cash Prize Rooms</span>
+            <Badge className="bg-amber-500/20 text-amber-700 dark:text-amber-300 border-amber-500/40 ml-1">
               {prizeRooms.length} Live
             </Badge>
           </CardTitle>
@@ -435,7 +421,7 @@ export const OpenHousePrizeHub: React.FC<OpenHousePrizeHubProps> = ({
         <CardContent>
           {setupNeeded ? (
             <div className="text-center py-8 px-4 rounded-xl border border-dashed border-amber-500/40 bg-amber-500/5">
-              <Banknote className="w-10 h-10 mx-auto mb-2 text-amber-500" />
+              <FaIcon icon="fa-money-bill-wave" className="text-3xl mb-2 text-amber-500" />
               <h3 className="font-semibold mb-1">Database Setup Needed</h3>
               <p className="text-sm text-muted-foreground max-w-md mx-auto">
                 Run the updated Supabase SQL script to activate Student Wallets and Open House Cash Prize Rooms.
@@ -449,16 +435,16 @@ export const OpenHousePrizeHub: React.FC<OpenHousePrizeHubProps> = ({
             </div>
           ) : prizeRooms.length === 0 ? (
             <div className="text-center py-10 px-4 rounded-xl border border-dashed border-amber-500/30 bg-amber-500/5">
-              <Trophy className="w-12 h-12 mx-auto mb-3 text-amber-500/80" />
+              <FaIcon icon="fa-trophy" className="text-4xl mb-3 text-amber-500/80" />
               <h3 className="font-semibold text-base mb-1">No Funded Prize Rooms Active Right Now</h3>
               <p className="text-sm text-muted-foreground mb-4 max-w-sm mx-auto">
                 Sponsor the next Open House Cash Challenge from your Student Wallet or Flutterwave (from ₦500)!
               </p>
               <Button
                 onClick={onHostPrizeRoomClick}
-                className="bg-gradient-to-r from-amber-500 to-emerald-600 hover:from-amber-600 hover:to-emerald-700 text-white"
+                className="bg-amber-600 hover:bg-amber-700 text-white"
               >
-                <Plus className="w-4 h-4 mr-1.5" />
+                <FaIcon icon="fa-plus" className="mr-1.5 text-xs" />
                 Host a Cash Prize Room
               </Button>
             </div>
@@ -476,20 +462,20 @@ export const OpenHousePrizeHub: React.FC<OpenHousePrizeHubProps> = ({
                     initial={{ opacity: 0, y: 10 }}
                     animate={{ opacity: 1, y: 0 }}
                     transition={{ delay: idx * 0.04 }}
-                    className="p-4 rounded-xl border-2 border-amber-500/40 bg-gradient-to-b from-amber-500/10 via-card to-card flex flex-col justify-between gap-3 shadow-sm"
+                    className="p-4 rounded-xl border-2 border-amber-500/40 bg-card flex flex-col justify-between gap-3 shadow-sm"
                   >
                     <div className="space-y-2.5">
                       <div className="flex items-start justify-between gap-2">
                         <div className="min-w-0">
-                          <div className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-500 text-white text-xs font-extrabold mb-1.5">
-                            <Banknote className="w-3.5 h-3.5" />
+                          <div className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-amber-600 text-white text-xs font-extrabold mb-1.5">
+                            <FaIcon icon="fa-money-bill-wave" className="text-[11px]" />
                             {formatNaira(prizePool)} PRIZE POOL
                           </div>
                           <h3 className="font-bold text-base leading-snug break-words">
                             {room.title}
                           </h3>
-                          <p className="text-xs text-muted-foreground flex items-center gap-1 mt-0.5">
-                            <Crown className="w-3.5 h-3.5 text-amber-500 shrink-0" />
+                          <p className="text-xs text-muted-foreground flex items-center gap-1.5 mt-0.5">
+                            <FaIcon icon="fa-crown" className="text-amber-500 text-[11px] shrink-0" />
                             <span className="truncate">Sponsored by {room.host_name}</span>
                           </p>
                         </div>
@@ -513,15 +499,15 @@ export const OpenHousePrizeHub: React.FC<OpenHousePrizeHubProps> = ({
                       </div>
 
                       <div className="flex flex-wrap items-center gap-1.5 text-xs">
-                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-veno-primary/10 text-veno-primary font-medium">
-                          <BookOpen className="w-3 h-3" />
+                        <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md bg-veno-primary/10 text-veno-primary font-medium">
+                          <FaIcon icon="fa-book-open" className="text-[10px]" />
                           {room.subject}
                         </span>
                         <span className="px-2 py-0.5 rounded-md bg-muted text-muted-foreground capitalize">
                           {room.difficulty}
                         </span>
-                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-muted text-muted-foreground">
-                          <Clock className="w-3 h-3" />
+                        <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md bg-muted text-muted-foreground">
+                          <FaIcon icon="fa-clock" className="text-[10px]" />
                           {formatDurationLabel(room.duration_seconds)} • {qCount} Qs
                         </span>
                       </div>
@@ -529,7 +515,7 @@ export const OpenHousePrizeHub: React.FC<OpenHousePrizeHubProps> = ({
 
                     <div className="flex items-center justify-between pt-2.5 border-t border-border/60 gap-2">
                       <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
-                        <Users className="w-4 h-4 text-amber-500" />
+                        <FaIcon icon="fa-users" className="text-amber-500" />
                         <span className="font-semibold text-foreground">
                           {room.participantCount} / {room.max_players}
                         </span>
@@ -539,7 +525,7 @@ export const OpenHousePrizeHub: React.FC<OpenHousePrizeHubProps> = ({
                         size="sm"
                         disabled={isFull}
                         onClick={() => navigate(`/cbt/room/${room.room_code}`)}
-                        className="bg-gradient-to-r from-amber-500 to-emerald-600 hover:from-amber-600 hover:to-emerald-700 text-white font-semibold shrink-0"
+                        className="bg-emerald-600 hover:bg-emerald-700 text-white font-semibold shrink-0"
                       >
                         {room.userJoined ? 'Re-enter' : isFull ? 'Full' : 'Join & Win Cash'}
                       </Button>

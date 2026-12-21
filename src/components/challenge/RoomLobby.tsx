@@ -1,29 +1,10 @@
 import React, { useState, useEffect } from 'react';
 import { motion } from 'framer-motion';
-import {
-  Users,
-  Crown,
-  Copy,
-  Check,
-  Share2,
-  Play,
-  Clock,
-  BookOpen,
-  Globe,
-  Lock,
-  Loader2,
-  LogOut,
-  Trash2,
-  Sparkles,
-  Banknote,
-  ShieldCheck,
-  AlertTriangle,
-  Wallet,
-} from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Avatar, AvatarFallback } from '@/components/ui/avatar';
+import { FaIcon } from '@/components/ui/fa-icon';
 import { toast } from '@/hooks/use-toast';
 import { getPublicOrigin, shareLink } from '@/utils/publicUrl';
 import {
@@ -140,26 +121,19 @@ export const RoomLobby: React.FC<RoomLobbyProps> = ({
 
   return (
     <div className="max-w-3xl mx-auto px-4 py-6 space-y-6">
-      {/* Top Room Banner */}
+      {/* Top Room Banner (Flat, No Gradients) */}
       <Card className="veno-card border-veno-primary/30 overflow-hidden">
-        <div className="bg-gradient-to-r from-veno-primary/15 via-emerald-500/10 to-orange-500/10 p-5 sm:p-6 border-b border-border/60">
+        <div className="bg-muted/40 p-5 sm:p-6 border-b border-border/60">
           <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
             <Badge
               variant="secondary"
               className="bg-veno-primary/15 text-veno-primary border-veno-primary/30 gap-1.5"
             >
-              {room.is_public ? (
-                <>
-                  <Globe className="w-3.5 h-3.5" /> Open Public Room
-                </>
-              ) : (
-                <>
-                  <Lock className="w-3.5 h-3.5" /> Private Room
-                </>
-              )}
+              <FaIcon icon={room.is_public ? 'fa-globe' : 'fa-lock'} className="text-[11px]" />
+              {room.is_public ? 'Open Public Room' : 'Private Room'}
             </Badge>
             <Badge variant="outline" className="gap-1.5">
-              <span className="w-2 h-2 rounded-full bg-green-500 animate-pulse" />
+              <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
               Waiting for Players
             </Badge>
           </div>
@@ -167,16 +141,16 @@ export const RoomLobby: React.FC<RoomLobbyProps> = ({
           <h1 className="text-2xl sm:text-3xl font-bold break-words">{room.title}</h1>
 
           <div className="flex flex-wrap gap-2 mt-3 text-xs sm:text-sm">
-            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-background/80 border">
-              <BookOpen className="w-3.5 h-3.5 text-veno-primary" />
+            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-background border">
+              <FaIcon icon="fa-book-open" className="text-veno-primary text-xs" />
               {room.subject}
             </span>
-            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-background/80 border capitalize">
-              <Sparkles className="w-3.5 h-3.5 text-amber-500" />
+            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-background border capitalize">
+              <FaIcon icon="fa-wand-magic-sparkles" className="text-amber-500 text-xs" />
               {room.difficulty}
             </span>
-            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-background/80 border">
-              <Clock className="w-3.5 h-3.5 text-blue-500" />
+            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-background border">
+              <FaIcon icon="fa-clock" className="text-blue-500 text-xs" />
               {formatDurationLabel(room.duration_seconds)} • {questionCount} Questions
             </span>
           </div>
@@ -195,18 +169,17 @@ export const RoomLobby: React.FC<RoomLobbyProps> = ({
 
           <div className="flex flex-wrap justify-center gap-2 w-full sm:w-auto">
             <Button variant="outline" onClick={handleCopyCode} className="flex-1 sm:flex-initial">
-              {copiedCode ? (
-                <Check className="w-4 h-4 mr-1.5 text-green-500" />
-              ) : (
-                <Copy className="w-4 h-4 mr-1.5" />
-              )}
+              <FaIcon
+                icon={copiedCode ? 'fa-check' : 'fa-copy'}
+                className={`mr-1.5 text-xs ${copiedCode ? 'text-emerald-500' : ''}`}
+              />
               {copiedCode ? 'Copied' : 'Copy Code'}
             </Button>
             <Button
               onClick={handleShareRoom}
-              className="bg-veno-primary hover:bg-veno-primary/90 flex-1 sm:flex-initial"
+              className="bg-veno-primary hover:bg-veno-primary/90 text-white flex-1 sm:flex-initial"
             >
-              <Share2 className="w-4 h-4 mr-1.5" />
+              <FaIcon icon="fa-share-nodes" className="mr-1.5 text-xs" />
               Share Room Link
             </Button>
           </div>
@@ -218,28 +191,19 @@ export const RoomLobby: React.FC<RoomLobbyProps> = ({
         <Card
           className={`p-5 border-2 ${
             isPrizeFunded
-              ? 'border-amber-500/60 bg-gradient-to-r from-amber-500/15 via-emerald-500/10 to-background'
+              ? 'border-amber-500/60 bg-amber-500/5'
               : 'border-amber-500/50 bg-amber-500/10'
           }`}
         >
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
             <div className="space-y-1.5">
-              <div className="flex items-center gap-2 font-extrabold text-lg">
-                {isPrizeFunded ? (
-                  <ShieldCheck className="w-5 h-5 text-emerald-500 shrink-0" />
-                ) : (
-                  <AlertTriangle className="w-5 h-5 text-amber-500 shrink-0" />
-                )}
-                <span>
-                  {formatNaira(Number(room.prize_pool_ngn || 0))} Open House Cash Prize
-                </span>
-                <Badge
-                  className={
-                    isPrizeFunded
-                      ? 'bg-emerald-600 text-white'
-                      : 'bg-amber-500 text-white'
-                  }
-                >
+              <div className="flex flex-wrap items-center gap-2 font-extrabold text-lg">
+                <FaIcon
+                  icon={isPrizeFunded ? 'fa-shield-halved' : 'fa-triangle-exclamation'}
+                  className={isPrizeFunded ? 'text-emerald-500' : 'text-amber-500'}
+                />
+                <span>{formatNaira(prizeAmount)} Open House Cash Prize</span>
+                <Badge className={isPrizeFunded ? 'bg-emerald-600 text-white' : 'bg-amber-600 text-white'}>
                   {isPrizeFunded ? 'Escrow Funded' : 'Deposit Required'}
                 </Badge>
               </div>
@@ -247,14 +211,14 @@ export const RoomLobby: React.FC<RoomLobbyProps> = ({
                 {prizeBreakdown.map((tier) => (
                   <span
                     key={tier.rank}
-                    className="text-xs px-2.5 py-0.5 rounded-md bg-background/90 border border-amber-500/30 font-semibold"
+                    className="text-xs px-2.5 py-0.5 rounded-md bg-background border border-amber-500/30 font-semibold"
                   >
                     {ordinalRank(tier.rank)}: {formatNaira(tier.amountNgn)} ({tier.percent}%)
                   </span>
                 ))}
               </div>
               <p className="text-xs text-muted-foreground">
-                Minimum {room.prize_min_players || 2} players required for prize distribution. Winners can request instant bank withdrawals right after the match!
+                Minimum {room.prize_min_players || 2} players required for prize distribution. Withdrawals land in your bank account between 10 minutes and 1 hour!
               </p>
             </div>
 
@@ -266,24 +230,22 @@ export const RoomLobby: React.FC<RoomLobbyProps> = ({
                     disabled={isDepositing}
                     className="bg-emerald-600 hover:bg-emerald-700 text-white font-bold"
                   >
-                    {isDepositing ? (
-                      <Loader2 className="w-4 h-4 mr-2 animate-spin" />
-                    ) : (
-                      <Wallet className="w-4 h-4 mr-2" />
-                    )}
+                    <FaIcon
+                      icon={isDepositing ? 'fa-spinner' : 'fa-wallet'}
+                      className={`mr-2 text-xs ${isDepositing ? 'fa-spin' : ''}`}
+                    />
                     Pay {formatNaira(prizeAmount)} from Wallet
                   </Button>
                 )}
                 <Button
                   onClick={handleCompleteDeposit}
                   disabled={isDepositing}
-                  className="bg-gradient-to-r from-amber-500 to-emerald-600 hover:from-amber-600 hover:to-emerald-700 text-white font-bold"
+                  className="bg-amber-600 hover:bg-amber-700 text-white font-bold"
                 >
-                  {isDepositing ? (
-                    <Loader2 className="w-4 h-4 mr-2 animate-spin" />
-                  ) : (
-                    <Banknote className="w-4 h-4 mr-2" />
-                  )}
+                  <FaIcon
+                    icon={isDepositing ? 'fa-spinner' : 'fa-money-bill-wave'}
+                    className={`mr-2 text-xs ${isDepositing ? 'fa-spin' : ''}`}
+                  />
                   Deposit via Flutterwave
                 </Button>
               </div>
@@ -297,8 +259,8 @@ export const RoomLobby: React.FC<RoomLobbyProps> = ({
         <CardHeader className="pb-3">
           <div className="flex items-center justify-between">
             <CardTitle className="flex items-center gap-2 text-lg">
-              <Users className="w-5 h-5 text-veno-primary" />
-              Players in Lobby
+              <FaIcon icon="fa-users" className="text-veno-primary" />
+              <span>Players in Lobby</span>
             </CardTitle>
             <Badge variant="secondary" className="font-mono text-sm">
               {participants.length} / {room.max_players}
@@ -348,9 +310,7 @@ export const RoomLobby: React.FC<RoomLobbyProps> = ({
                       </p>
                     </div>
                   </div>
-                  {isRoomHost && (
-                    <Crown className="w-4 h-4 text-amber-500 shrink-0" />
-                  )}
+                  {isRoomHost && <FaIcon icon="fa-crown" className="text-amber-500 shrink-0" />}
                 </motion.div>
               );
             })}
@@ -373,28 +333,28 @@ export const RoomLobby: React.FC<RoomLobbyProps> = ({
             disabled={isStarting}
             className="sm:w-44 text-destructive hover:text-destructive"
           >
-            <Trash2 className="w-4 h-4 mr-2" />
+            <FaIcon icon="fa-trash" className="mr-2 text-xs" />
             Close Room
           </Button>
           <Button
             size="lg"
             onClick={onStartGame}
             disabled={isStarting || isPrizePending}
-            className="flex-1 bg-gradient-to-r from-veno-primary to-emerald-600 hover:from-veno-primary/90 hover:to-emerald-600/90 text-white font-bold text-base h-12"
+            className="flex-1 bg-veno-primary hover:bg-veno-primary/90 text-white font-bold text-base h-12"
           >
             {isStarting ? (
               <>
-                <Loader2 className="w-5 h-5 mr-2 animate-spin" />
+                <FaIcon icon="fa-spinner" className="mr-2 fa-spin text-sm" />
                 Launching Arena...
               </>
             ) : isPrizePending ? (
               <>
-                <Banknote className="w-5 h-5 mr-2" />
+                <FaIcon icon="fa-money-bill-wave" className="mr-2 text-sm" />
                 Complete Prize Deposit to Start
               </>
             ) : (
               <>
-                <Play className="w-5 h-5 mr-2" />
+                <FaIcon icon="fa-play" className="mr-2 text-sm" />
                 Start Match ({participants.length}{' '}
                 {participants.length === 1 ? 'Player' : 'Players'})
               </>
@@ -404,14 +364,14 @@ export const RoomLobby: React.FC<RoomLobbyProps> = ({
       ) : (
         <Card className="p-5 text-center border-dashed">
           <div className="flex items-center justify-center gap-2 text-veno-primary font-semibold mb-1">
-            <Loader2 className="w-4 h-4 animate-spin" />
+            <FaIcon icon="fa-spinner" className="fa-spin text-sm" />
             Waiting for {room.host_name} to start the match...
           </div>
           <p className="text-xs text-muted-foreground mb-4">
             The arena will launch automatically on your screen the moment the host hits Start!
           </p>
           <Button variant="outline" size="sm" onClick={onLeaveRoom}>
-            <LogOut className="w-4 h-4 mr-1.5" />
+            <FaIcon icon="fa-right-from-bracket" className="mr-1.5 text-xs" />
             Leave Lobby
           </Button>
         </Card>

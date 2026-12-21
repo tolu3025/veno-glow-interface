@@ -1,19 +1,10 @@
 import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import {
-  Clock,
-  Check,
-  X,
-  Trophy,
-  Zap,
-  Loader2,
-  ArrowRight,
-  Users,
-} from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { Progress } from '@/components/ui/progress';
 import { Badge } from '@/components/ui/badge';
+import { FaIcon } from '@/components/ui/fa-icon';
 import { supabase } from '@/integrations/supabase/client';
 import ReactMarkdown from 'react-markdown';
 import remarkMath from 'remark-math';
@@ -46,16 +37,11 @@ export const RoomBattleArena: React.FC<RoomBattleArenaProps> = ({
   currentUserId,
   onFinished,
 }) => {
-  const safeQuestions: ChallengeQuestion[] = Array.isArray(room.questions)
-    ? room.questions
-    : [];
+  const safeQuestions: ChallengeQuestion[] = Array.isArray(room.questions) ? room.questions : [];
 
-  // Compute remaining match time based on room.started_at if available so late joiners stay synchronized
   const initialRemaining = useMemo(() => {
     if (!room.started_at) return room.duration_seconds;
-    const elapsedSec = Math.floor(
-      (Date.now() - new Date(room.started_at).getTime()) / 1000
-    );
+    const elapsedSec = Math.floor((Date.now() - new Date(room.started_at).getTime()) / 1000);
     return Math.max(15, room.duration_seconds - Math.max(0, elapsedSec));
   }, [room.started_at, room.duration_seconds]);
 
@@ -69,10 +55,7 @@ export const RoomBattleArena: React.FC<RoomBattleArenaProps> = ({
   const [lastPointsEarned, setLastPointsEarned] = useState<number | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
-  // Refs to eliminate stale closures on final question or timer expiry
-  const answersRef = useRef<(number | null)[]>(
-    new Array(safeQuestions.length).fill(null)
-  );
+  const answersRef = useRef<(number | null)[]>(new Array(safeQuestions.length).fill(null));
   const scoreRef = useRef(0);
   const correctRef = useRef(0);
   const answeredRef = useRef(0);
@@ -81,7 +64,6 @@ export const RoomBattleArena: React.FC<RoomBattleArenaProps> = ({
   const submittedRef = useRef(false);
   const advanceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  // 3-2-1 launch countdown
   useEffect(() => {
     if (countdown <= 0) {
       startedAtMsRef.current = Date.now();
@@ -121,7 +103,6 @@ export const RoomBattleArena: React.FC<RoomBattleArenaProps> = ({
         .eq('room_id', room.id)
         .eq('user_id', currentUserId);
 
-      // Trigger atomic ranking + room completion check
       await (supabase as any).rpc('finalize_challenge_room', {
         p_room_id: room.id,
         p_force_complete: false,
@@ -139,7 +120,6 @@ export const RoomBattleArena: React.FC<RoomBattleArenaProps> = ({
     });
   }, [room.id, currentUserId, onFinished]);
 
-  // Match countdown timer (runs after 3-2-1 intro)
   useEffect(() => {
     if (countdown > 0 || submittedRef.current) return;
     if (timeRemaining <= 0) {
@@ -152,7 +132,6 @@ export const RoomBattleArena: React.FC<RoomBattleArenaProps> = ({
     return () => clearInterval(interval);
   }, [countdown, timeRemaining, finishMatch]);
 
-  // Cleanup advance timer on unmount
   useEffect(() => {
     return () => {
       if (advanceTimerRef.current) clearTimeout(advanceTimerRef.current);
@@ -189,7 +168,6 @@ export const RoomBattleArena: React.FC<RoomBattleArenaProps> = ({
 
     let earned = 0;
     if (isCorrect) {
-      // Base 100 pts + speed bonus up to 50 pts (faster answers earn more) + small streak bonus
       const speedBonus = Math.max(0, Math.min(50, Math.round(50 - responseMs / 350)));
       const nextStreak = streakInMatch + 1;
       const streakBonus = nextStreak >= 3 ? 15 : 0;
@@ -205,7 +183,6 @@ export const RoomBattleArena: React.FC<RoomBattleArenaProps> = ({
     }
     setLastPointsEarned(earned);
 
-    // Broadcast live progress to everyone in the room
     const elapsedMs = Date.now() - startedAtMsRef.current;
     (supabase as any)
       .from('challenge_room_participants')
@@ -226,7 +203,6 @@ export const RoomBattleArena: React.FC<RoomBattleArenaProps> = ({
     }, 1150);
   };
 
-  // Live sorted standings with local player's optimistic score
   const liveStandings = useMemo(() => {
     const merged = participants.map((p) =>
       p.user_id === currentUserId
@@ -240,8 +216,7 @@ export const RoomBattleArena: React.FC<RoomBattleArenaProps> = ({
     return sortParticipants(merged);
   }, [participants, currentUserId, score, correctCount]);
 
-  const myLiveRank =
-    liveStandings.findIndex((p) => p.user_id === currentUserId) + 1;
+  const myLiveRank = liveStandings.findIndex((p) => p.user_id === currentUserId) + 1;
 
   const formatTime = (secs: number) => {
     const m = Math.floor(secs / 60);
@@ -253,12 +228,8 @@ export const RoomBattleArena: React.FC<RoomBattleArenaProps> = ({
     return (
       <div className="max-w-xl mx-auto p-6 text-center">
         <Card className="p-8">
-          <h2 className="text-xl font-bold text-destructive mb-2">
-            No Questions Loaded
-          </h2>
-          <p className="text-muted-foreground mb-4">
-            This room does not have any valid questions.
-          </p>
+          <h2 className="text-xl font-bold text-destructive mb-2">No Questions Loaded</h2>
+          <p className="text-muted-foreground mb-4">This room does not have any valid questions.</p>
           <Button onClick={finishMatch} variant="outline">
             Continue to Standings
           </Button>
@@ -267,7 +238,6 @@ export const RoomBattleArena: React.FC<RoomBattleArenaProps> = ({
     );
   }
 
-  // 3-2-1 Game Launch Countdown
   if (countdown > 0) {
     return (
       <div className="min-h-[70vh] flex flex-col items-center justify-center p-4 text-center">
@@ -303,19 +273,17 @@ export const RoomBattleArena: React.FC<RoomBattleArenaProps> = ({
       <Card className="p-3 bg-muted/40 border-veno-primary/25">
         <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
           <div className="flex items-center gap-2 text-xs font-semibold">
-            <Trophy className="w-4 h-4 text-amber-500" />
+            <FaIcon icon="fa-trophy" className="text-amber-500" />
             <span>Live Room Standings</span>
             <span className="text-muted-foreground font-normal flex items-center gap-1">
-              <Users className="w-3.5 h-3.5" /> {liveStandings.length}
+              <FaIcon icon="fa-users" className="text-[11px]" /> {liveStandings.length}
             </span>
           </div>
           <div className="flex items-center gap-2 text-xs">
             <Badge variant="outline" className="font-mono">
               Rank #{myLiveRank || 1}
             </Badge>
-            <Badge className="bg-veno-primary text-white font-mono">
-              {score} pts
-            </Badge>
+            <Badge className="bg-veno-primary text-white font-mono">{score} pts</Badge>
           </div>
         </div>
 
@@ -328,7 +296,7 @@ export const RoomBattleArena: React.FC<RoomBattleArenaProps> = ({
                 className={`flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs shrink-0 border ${
                   isMe
                     ? 'bg-veno-primary/15 border-veno-primary/50 text-veno-primary font-semibold'
-                    : 'bg-background/80 border-border text-foreground'
+                    : 'bg-background border-border text-foreground'
                 }`}
               >
                 <span className="font-bold">#{idx + 1}</span>
@@ -352,21 +320,19 @@ export const RoomBattleArena: React.FC<RoomBattleArenaProps> = ({
           />
           {streakInMatch >= 2 && (
             <Badge className="bg-orange-500/15 text-orange-500 border-orange-500/30 shrink-0 gap-1">
-              <Zap className="w-3 h-3" /> {streakInMatch}x
+              <FaIcon icon="fa-bolt" className="text-[10px]" /> {streakInMatch}x
             </Badge>
           )}
         </div>
 
         <motion.div
           className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg font-mono text-base font-bold shrink-0 ${
-            isTimeCritical
-              ? 'bg-destructive/20 text-destructive'
-              : 'bg-muted text-foreground'
+            isTimeCritical ? 'bg-destructive/20 text-destructive' : 'bg-muted text-foreground'
           }`}
           animate={isTimeCritical ? { scale: [1, 1.06, 1] } : {}}
           transition={{ duration: 0.6, repeat: Infinity }}
         >
-          <Clock className="w-4 h-4" />
+          <FaIcon icon="fa-clock" className="text-sm" />
           {formatTime(timeRemaining)}
         </motion.div>
       </div>
@@ -396,7 +362,7 @@ export const RoomBattleArena: React.FC<RoomBattleArenaProps> = ({
                 className={`w-full p-3.5 rounded-xl border-2 text-left transition-all whitespace-normal ${
                   showResult
                     ? isCorrectOption
-                      ? 'border-green-500 bg-green-500/15'
+                      ? 'border-emerald-500 bg-emerald-500/15'
                       : isSelected
                         ? 'border-destructive bg-destructive/15'
                         : 'border-border opacity-50'
@@ -407,16 +373,16 @@ export const RoomBattleArena: React.FC<RoomBattleArenaProps> = ({
                   <span
                     className={`w-7 h-7 rounded-full flex items-center justify-center text-xs font-bold shrink-0 mt-0.5 ${
                       showResult && isCorrectOption
-                        ? 'bg-green-500 text-white'
+                        ? 'bg-emerald-600 text-white'
                         : showResult && isSelected
                           ? 'bg-destructive text-white'
                           : 'bg-muted text-foreground'
                     }`}
                   >
                     {showResult && isCorrectOption ? (
-                      <Check className="w-4 h-4" />
+                      <FaIcon icon="fa-check" className="text-xs" />
                     ) : showResult && isSelected ? (
-                      <X className="w-4 h-4" />
+                      <FaIcon icon="fa-xmark" className="text-xs" />
                     ) : (
                       String.fromCharCode(65 + idx)
                     )}
@@ -441,7 +407,7 @@ export const RoomBattleArena: React.FC<RoomBattleArenaProps> = ({
               exit={{ opacity: 0 }}
               className={`mt-4 p-3 rounded-lg flex items-center justify-between gap-2 text-sm ${
                 selectedOption === question.answer
-                  ? 'bg-green-500/15 text-green-600 dark:text-green-400 border border-green-500/30'
+                  ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border border-emerald-500/30'
                   : 'bg-destructive/15 text-destructive border border-destructive/30'
               }`}
             >
@@ -451,7 +417,7 @@ export const RoomBattleArena: React.FC<RoomBattleArenaProps> = ({
                   : `Incorrect — Correct option is ${String.fromCharCode(65 + question.answer)}`}
               </span>
               <Button size="sm" variant="ghost" onClick={goToNextQuestion} className="h-7 px-2">
-                Next <ArrowRight className="w-3.5 h-3.5 ml-1" />
+                Next <FaIcon icon="fa-arrow-right" className="ml-1.5 text-xs" />
               </Button>
             </motion.div>
           )}
@@ -470,10 +436,10 @@ export const RoomBattleArena: React.FC<RoomBattleArenaProps> = ({
         <Button
           onClick={finishMatch}
           disabled={isSubmitting}
-          className="bg-veno-primary hover:bg-veno-primary/90"
+          className="bg-veno-primary hover:bg-veno-primary/90 text-white"
         >
-          {isSubmitting && <Loader2 className="w-4 h-4 mr-2 animate-spin" />}
-          Finish & Submit
+          {isSubmitting && <FaIcon icon="fa-spinner" className="mr-2 fa-spin text-xs" />}
+          Finish &amp; Submit
         </Button>
       </div>
     </div>

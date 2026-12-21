@@ -1,23 +1,11 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { motion } from 'framer-motion';
-import {
-  Gamepad2,
-  Users,
-  Clock,
-  Plus,
-  LogIn,
-  RefreshCw,
-  Crown,
-  BookOpen,
-  Sparkles,
-  KeyRound,
-  Banknote,
-} from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
+import { FaIcon } from '@/components/ui/fa-icon';
 import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/providers/AuthProvider';
 import { toast } from '@/hooks/use-toast';
@@ -42,76 +30,77 @@ export const OpenRoomsList: React.FC<OpenRoomsListProps> = ({ onCreateRoomClick 
   const [joinCode, setJoinCode] = useState('');
   const [setupNeeded, setSetupNeeded] = useState(false);
 
-  const fetchOpenRooms = useCallback(async (silent = false) => {
-    if (!silent) setIsRefreshing(true);
-    try {
-      const nowIso = new Date().toISOString();
-      const { data: roomRows, error } = await (supabase as any)
-        .from('challenge_rooms')
-        .select('*')
-        .eq('is_public', true)
-        .in('status', ['waiting', 'in_progress'])
-        .gt('expires_at', nowIso)
-        .order('created_at', { ascending: false })
-        .limit(30);
+  const fetchOpenRooms = useCallback(
+    async (silent = false) => {
+      if (!silent) setIsRefreshing(true);
+      try {
+        const nowIso = new Date().toISOString();
+        const { data: roomRows, error } = await (supabase as any)
+          .from('challenge_rooms')
+          .select('*')
+          .eq('is_public', true)
+          .in('status', ['waiting', 'in_progress'])
+          .gt('expires_at', nowIso)
+          .order('created_at', { ascending: false })
+          .limit(30);
 
-      if (error) {
-        if (
-          error.code === '42P01' ||
-          error.message?.includes('challenge_rooms') ||
-          error.message?.includes('schema cache')
-        ) {
-          setSetupNeeded(true);
+        if (error) {
+          if (
+            error.code === '42P01' ||
+            error.message?.includes('challenge_rooms') ||
+            error.message?.includes('schema cache')
+          ) {
+            setSetupNeeded(true);
+            setRooms([]);
+            return;
+          }
+          throw error;
+        }
+
+        setSetupNeeded(false);
+        const list = ((roomRows || []) as ChallengeRoom[]).filter(
+          (r) => !r.has_prize_pool || r.prize_status === 'funded'
+        );
+        if (list.length === 0) {
           setRooms([]);
           return;
         }
-        throw error;
+
+        const roomIds = list.map((r) => r.id);
+        const { data: participantRows } = await (supabase as any)
+          .from('challenge_room_participants')
+          .select('room_id, user_id')
+          .in('room_id', roomIds);
+
+        const countMap = new Map<string, number>();
+        const joinedSet = new Set<string>();
+        (participantRows || []).forEach((p: { room_id: string; user_id: string }) => {
+          countMap.set(p.room_id, (countMap.get(p.room_id) || 0) + 1);
+          if (user && p.user_id === user.id) {
+            joinedSet.add(p.room_id);
+          }
+        });
+
+        setRooms(
+          list.map((room) => ({
+            ...room,
+            participantCount: countMap.get(room.id) || 0,
+            userJoined: joinedSet.has(room.id),
+          }))
+        );
+      } catch (err) {
+        console.error('Failed to load open rooms:', err);
+      } finally {
+        setIsLoading(false);
+        setIsRefreshing(false);
       }
-
-      setSetupNeeded(false);
-      // Only show free rooms OR funded cash prize rooms (hide unfunded pending_deposit rooms)
-      const list = ((roomRows || []) as ChallengeRoom[]).filter(
-        (r) => !r.has_prize_pool || r.prize_status === 'funded'
-      );
-      if (list.length === 0) {
-        setRooms([]);
-        return;
-      }
-
-      const roomIds = list.map((r) => r.id);
-      const { data: participantRows } = await (supabase as any)
-        .from('challenge_room_participants')
-        .select('room_id, user_id')
-        .in('room_id', roomIds);
-
-      const countMap = new Map<string, number>();
-      const joinedSet = new Set<string>();
-      (participantRows || []).forEach((p: { room_id: string; user_id: string }) => {
-        countMap.set(p.room_id, (countMap.get(p.room_id) || 0) + 1);
-        if (user && p.user_id === user.id) {
-          joinedSet.add(p.room_id);
-        }
-      });
-
-      setRooms(
-        list.map((room) => ({
-          ...room,
-          participantCount: countMap.get(room.id) || 0,
-          userJoined: joinedSet.has(room.id),
-        }))
-      );
-    } catch (err) {
-      console.error('Failed to load open rooms:', err);
-    } finally {
-      setIsLoading(false);
-      setIsRefreshing(false);
-    }
-  }, [user]);
+    },
+    [user]
+  );
 
   useEffect(() => {
     fetchOpenRooms();
 
-    // Realtime subscription for open rooms and player joins/leaves
     const channel = supabase
       .channel('open-challenge-rooms-lobby')
       .on(
@@ -154,15 +143,15 @@ export const OpenRoomsList: React.FC<OpenRoomsListProps> = ({ onCreateRoomClick 
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div>
             <CardTitle className="flex items-center gap-2 text-xl">
-              <Gamepad2 className="w-6 h-6 text-veno-primary shrink-0" />
+              <FaIcon icon="fa-gamepad" className="text-veno-primary" />
               <span>Open Game Rooms</span>
-              <span className="inline-flex items-center gap-1.5 text-xs font-medium px-2 py-0.5 rounded-full bg-green-500/15 text-green-600 dark:text-green-400">
-                <span className="w-2 h-2 rounded-full bg-green-500 animate-pulse" />
+              <span className="inline-flex items-center gap-1.5 text-xs font-medium px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-600 dark:text-emerald-400">
+                <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
                 Live
               </span>
             </CardTitle>
             <p className="text-sm text-muted-foreground mt-1">
-              Jump into any open multiplayer quiz room or host your own game lobby for friends & testers.
+              Jump into any open multiplayer quiz room or host your own game lobby for friends &amp; testers.
             </p>
           </div>
           <div className="flex items-center gap-2 shrink-0">
@@ -173,13 +162,16 @@ export const OpenRoomsList: React.FC<OpenRoomsListProps> = ({ onCreateRoomClick 
               disabled={isRefreshing}
               title="Refresh open rooms"
             >
-              <RefreshCw className={`w-4 h-4 ${isRefreshing ? 'animate-spin' : ''}`} />
+              <FaIcon
+                icon="fa-arrows-rotate"
+                className={`text-sm ${isRefreshing ? 'fa-spin' : ''}`}
+              />
             </Button>
             <Button
               onClick={onCreateRoomClick}
-              className="bg-veno-primary hover:bg-veno-primary/90"
+              className="bg-veno-primary hover:bg-veno-primary/90 text-white"
             >
-              <Plus className="w-4 h-4 mr-1.5" />
+              <FaIcon icon="fa-plus" className="mr-1.5 text-xs" />
               Create Room
             </Button>
           </div>
@@ -188,7 +180,10 @@ export const OpenRoomsList: React.FC<OpenRoomsListProps> = ({ onCreateRoomClick 
         {/* Join by 6-char room code */}
         <form onSubmit={handleJoinByCode} className="flex gap-2 mt-4">
           <div className="relative flex-1">
-            <KeyRound className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
+            <FaIcon
+              icon="fa-key"
+              className="text-xs absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground"
+            />
             <Input
               value={joinCode}
               onChange={(e) => setJoinCode(e.target.value.toUpperCase())}
@@ -198,7 +193,7 @@ export const OpenRoomsList: React.FC<OpenRoomsListProps> = ({ onCreateRoomClick 
             />
           </div>
           <Button type="submit" variant="secondary" disabled={!joinCode.trim()}>
-            <LogIn className="w-4 h-4 mr-1.5" />
+            <FaIcon icon="fa-right-to-bracket" className="mr-1.5 text-xs" />
             Join
           </Button>
         </form>
@@ -207,7 +202,7 @@ export const OpenRoomsList: React.FC<OpenRoomsListProps> = ({ onCreateRoomClick 
       <CardContent>
         {setupNeeded ? (
           <div className="text-center py-8 px-4 rounded-xl border border-dashed border-amber-500/40 bg-amber-500/5">
-            <Sparkles className="w-10 h-10 mx-auto mb-2 text-amber-500" />
+            <FaIcon icon="fa-wand-magic-sparkles" className="text-3xl mb-2 text-amber-500" />
             <h3 className="font-semibold mb-1">Open Rooms Database Setup Needed</h3>
             <p className="text-sm text-muted-foreground max-w-md mx-auto">
               Run the updated Supabase SQL setup script to activate multiplayer Open Rooms.
@@ -221,13 +216,16 @@ export const OpenRoomsList: React.FC<OpenRoomsListProps> = ({ onCreateRoomClick 
           </div>
         ) : rooms.length === 0 ? (
           <div className="text-center py-10 px-4 rounded-xl border border-dashed border-border bg-muted/20">
-            <Gamepad2 className="w-12 h-12 mx-auto mb-3 text-veno-primary/70" />
+            <FaIcon icon="fa-gamepad" className="text-4xl mb-3 text-veno-primary/70" />
             <h3 className="font-semibold text-base mb-1">No live open rooms right now</h3>
             <p className="text-sm text-muted-foreground mb-4 max-w-sm mx-auto">
               Be the host! Create an open room and anyone online can jump in and compete together.
             </p>
-            <Button onClick={onCreateRoomClick} className="bg-veno-primary hover:bg-veno-primary/90">
-              <Plus className="w-4 h-4 mr-1.5" />
+            <Button
+              onClick={onCreateRoomClick}
+              className="bg-veno-primary hover:bg-veno-primary/90 text-white"
+            >
+              <FaIcon icon="fa-plus" className="mr-1.5 text-xs" />
               Host the First Open Room
             </Button>
           </div>
@@ -244,31 +242,33 @@ export const OpenRoomsList: React.FC<OpenRoomsListProps> = ({ onCreateRoomClick 
                   initial={{ opacity: 0, y: 10 }}
                   animate={{ opacity: 1, y: 0 }}
                   transition={{ delay: idx * 0.04 }}
-                  className="p-4 rounded-xl border bg-card/80 hover:border-veno-primary/60 transition-all flex flex-col justify-between gap-3"
+                  className="p-4 rounded-xl border bg-card hover:border-veno-primary/60 transition-all flex flex-col justify-between gap-3"
                 >
                   <div className="space-y-2">
                     <div className="flex items-start justify-between gap-2">
                       <div className="min-w-0">
-                        {room.has_prize_pool && room.prize_status === 'funded' && Number(room.prize_pool_ngn) > 0 && (
-                          <div className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-500 text-white text-[11px] font-extrabold mb-1">
-                            <Banknote className="w-3 h-3" />
-                            {formatNaira(Number(room.prize_pool_ngn))} CASH PRIZE
-                          </div>
-                        )}
+                        {room.has_prize_pool &&
+                          room.prize_status === 'funded' &&
+                          Number(room.prize_pool_ngn) > 0 && (
+                            <div className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-amber-600 text-white text-[11px] font-bold mb-1">
+                              <FaIcon icon="fa-money-bill-wave" className="text-[10px]" />
+                              {formatNaira(Number(room.prize_pool_ngn))} CASH PRIZE
+                            </div>
+                          )}
                         <h3 className="font-bold text-base leading-snug break-words">
                           {room.title}
                         </h3>
-                        <p className="text-xs text-muted-foreground flex items-center gap-1 mt-0.5">
-                          <Crown className="w-3.5 h-3.5 text-amber-500 shrink-0" />
+                        <p className="text-xs text-muted-foreground flex items-center gap-1.5 mt-0.5">
+                          <FaIcon icon="fa-crown" className="text-amber-500 text-[11px] shrink-0" />
                           <span className="truncate">Host: {room.host_name}</span>
                         </p>
                       </div>
                       <Badge
-                        variant={isLive ? 'secondary' : 'default'}
+                        variant="outline"
                         className={
                           isLive
                             ? 'bg-amber-500/15 text-amber-600 dark:text-amber-400 border-amber-500/30 shrink-0'
-                            : 'bg-green-500/15 text-green-600 dark:text-green-400 border-green-500/30 shrink-0'
+                            : 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border-emerald-500/30 shrink-0'
                         }
                       >
                         {isLive ? 'In Progress' : 'Open Lobby'}
@@ -276,15 +276,15 @@ export const OpenRoomsList: React.FC<OpenRoomsListProps> = ({ onCreateRoomClick 
                     </div>
 
                     <div className="flex flex-wrap items-center gap-1.5 text-xs">
-                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-veno-primary/10 text-veno-primary font-medium">
-                        <BookOpen className="w-3 h-3" />
+                      <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md bg-veno-primary/10 text-veno-primary font-medium">
+                        <FaIcon icon="fa-book-open" className="text-[10px]" />
                         {room.subject}
                       </span>
                       <span className="px-2 py-0.5 rounded-md bg-muted text-muted-foreground capitalize">
                         {room.difficulty}
                       </span>
-                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-muted text-muted-foreground">
-                        <Clock className="w-3 h-3" />
+                      <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md bg-muted text-muted-foreground">
+                        <FaIcon icon="fa-clock" className="text-[10px]" />
                         {formatDurationLabel(room.duration_seconds)} • {qCount} Qs
                       </span>
                     </div>
@@ -292,7 +292,7 @@ export const OpenRoomsList: React.FC<OpenRoomsListProps> = ({ onCreateRoomClick 
 
                   <div className="flex items-center justify-between pt-2 border-t border-border/60 gap-2">
                     <div className="flex items-center gap-2 text-xs text-muted-foreground">
-                      <Users className="w-4 h-4 text-veno-primary" />
+                      <FaIcon icon="fa-users" className="text-veno-primary" />
                       <span className="font-semibold text-foreground">
                         {room.participantCount} / {room.max_players}
                       </span>
@@ -305,7 +305,7 @@ export const OpenRoomsList: React.FC<OpenRoomsListProps> = ({ onCreateRoomClick 
                       size="sm"
                       disabled={isFull}
                       onClick={() => navigate(`/cbt/room/${room.room_code}`)}
-                      className="bg-veno-primary hover:bg-veno-primary/90 shrink-0"
+                      className="bg-veno-primary hover:bg-veno-primary/90 text-white shrink-0"
                     >
                       {room.userJoined
                         ? 'Re-enter'

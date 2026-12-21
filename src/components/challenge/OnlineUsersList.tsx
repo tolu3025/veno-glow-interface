@@ -1,8 +1,8 @@
 import React from 'react';
 import { motion } from 'framer-motion';
-import { Swords, Users, Wifi } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { FaIcon } from '@/components/ui/fa-icon';
 import { OnlineUser } from '@/hooks/useOnlineUsers';
 import { Avatar, AvatarFallback } from '@/components/ui/avatar';
 
@@ -21,11 +21,11 @@ export const OnlineUsersList: React.FC<OnlineUsersListProps> = ({
     <Card className="veno-card">
       <CardHeader className="pb-3">
         <CardTitle className="flex items-center gap-2 text-lg">
-          <Users className="w-5 h-5 text-veno-primary" />
-          Online Players
+          <FaIcon icon="fa-users" className="text-veno-primary" />
+          <span>Online Players</span>
           {isConnected && (
             <motion.div
-              className="w-2 h-2 rounded-full bg-green-500"
+              className="w-2 h-2 rounded-full bg-emerald-500"
               animate={{ scale: [1, 1.2, 1] }}
               transition={{ duration: 1, repeat: Infinity }}
             />
@@ -34,13 +34,13 @@ export const OnlineUsersList: React.FC<OnlineUsersListProps> = ({
       </CardHeader>
       <CardContent>
         {!isConnected ? (
-          <div className="flex items-center justify-center py-8 text-muted-foreground">
-            <Wifi className="w-5 h-5 mr-2 animate-pulse" />
-            Connecting...
+          <div className="flex items-center justify-center py-8 text-muted-foreground gap-2">
+            <FaIcon icon="fa-wifi" className="animate-pulse" />
+            <span>Connecting...</span>
           </div>
         ) : users.length === 0 ? (
           <div className="text-center py-8 text-muted-foreground">
-            <Users className="w-10 h-10 mx-auto mb-2 opacity-50" />
+            <FaIcon icon="fa-users" className="text-3xl mb-2 opacity-50" />
             <p>No other players online</p>
             <p className="text-sm mt-1">Invite friends to challenge!</p>
           </div>
@@ -62,7 +62,7 @@ export const OnlineUsersList: React.FC<OnlineUsersListProps> = ({
                       </AvatarFallback>
                     </Avatar>
                     <motion.div
-                      className="absolute -bottom-0.5 -right-0.5 w-3 h-3 rounded-full bg-green-500 border-2 border-background"
+                      className="absolute -bottom-0.5 -right-0.5 w-3 h-3 rounded-full bg-emerald-500 border-2 border-background"
                       animate={{ scale: [1, 1.2, 1] }}
                       transition={{ duration: 2, repeat: Infinity }}
                     />
@@ -75,9 +75,9 @@ export const OnlineUsersList: React.FC<OnlineUsersListProps> = ({
                 <Button
                   size="sm"
                   onClick={() => onChallengeUser(user.user_id, user.username)}
-                  className="bg-veno-primary hover:bg-veno-primary/90"
+                  className="bg-veno-primary hover:bg-veno-primary/90 text-white"
                 >
-                  <Swords className="w-4 h-4 mr-1" />
+                  <FaIcon icon="fa-bolt" className="mr-1.5 text-xs" />
                   Challenge
                 </Button>
               </motion.div>

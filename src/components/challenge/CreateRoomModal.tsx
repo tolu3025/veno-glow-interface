@@ -1,25 +1,17 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { motion } from 'framer-motion';
-import {
-  BookOpen,
-  Clock,
-  Users,
-  Globe,
-  Lock,
-  Sparkles,
-  Loader2,
-  Zap,
-  Gamepad2,
-  Banknote,
-  ShieldCheck,
-  Trophy,
-  Wallet,
-} from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { Button } from '@/components/ui/button';
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '@/components/ui/dialog';
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+  DialogDescription,
+} from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Switch } from '@/components/ui/switch';
+import { FaIcon } from '@/components/ui/fa-icon';
 import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/providers/AuthProvider';
 import { toast } from '@/hooks/use-toast';
@@ -54,7 +46,7 @@ const POPULAR_SUBJECTS = [
 const DURATION_OPTIONS = [
   { value: 60, label: '1 min', questions: 5 },
   { value: 120, label: '2 mins', questions: 10 },
-  { value: 240, label: '4 mins ⚡', questions: 15, isHighStakes: true },
+  { value: 240, label: '4 mins', questions: 15, isHighStakes: true },
   { value: 300, label: '5 mins', questions: 20 },
 ];
 
@@ -96,7 +88,6 @@ export const CreateRoomModal: React.FC<CreateRoomModalProps> = ({
   const [maxPlayers, setMaxPlayers] = useState<number>(20);
   const [isPublic, setIsPublic] = useState<boolean>(true);
 
-  // Open House Cash Prize Settings
   const [enablePrizePool, setEnablePrizePool] = useState<boolean>(defaultEnablePrize);
   const [prizeAmountInput, setPrizeAmountInput] = useState<string>('5000');
   const [distributionMode, setDistributionMode] = useState<PrizeDistributionMode>('top_3');
@@ -235,7 +226,6 @@ export const CreateRoomModal: React.FC<CreateRoomModalProps> = ({
 
       if (roomError) throw roomError;
 
-      // Auto-join host into the room
       const { error: joinError } = await (supabase as any)
         .from('challenge_room_participants')
         .insert({
@@ -310,16 +300,17 @@ export const CreateRoomModal: React.FC<CreateRoomModalProps> = ({
       <DialogContent className="sm:max-w-lg max-h-[90vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2 text-xl">
-            {enablePrizePool ? (
-              <Banknote className="w-5 h-5 text-amber-500" />
-            ) : (
-              <Gamepad2 className="w-5 h-5 text-veno-primary" />
-            )}
-            {enablePrizePool ? 'Host Open House Prize Room' : 'Create Multiplayer Game Room'}
+            <FaIcon
+              icon={enablePrizePool ? 'fa-money-bill-wave' : 'fa-gamepad'}
+              className={enablePrizePool ? 'text-amber-500' : 'text-veno-primary'}
+            />
+            <span>
+              {enablePrizePool ? 'Host Open House Prize Room' : 'Create Multiplayer Game Room'}
+            </span>
           </DialogTitle>
           <DialogDescription>
             {enablePrizePool
-              ? 'Deposit a Naira prize pool via Flutterwave and configure how winners share the cash.'
+              ? 'Deposit a Naira prize pool from your wallet or Flutterwave and configure how winners share the cash.'
               : 'Host an open multiplayer quiz arena where multiple players compete live on fresh questions.'}
           </DialogDescription>
         </DialogHeader>
@@ -335,12 +326,12 @@ export const CreateRoomModal: React.FC<CreateRoomModalProps> = ({
           >
             <div className="flex items-center justify-between gap-3">
               <div className="space-y-0.5">
-                <div className="font-bold text-sm flex items-center gap-1.5">
-                  <Banknote className="w-4 h-4 text-amber-500" />
-                  Open House Cash Prize Pool (₦)
+                <div className="font-bold text-sm flex items-center gap-2">
+                  <FaIcon icon="fa-money-bill-wave" className="text-amber-500" />
+                  <span>Open House Cash Prize Pool (₦)</span>
                 </div>
                 <p className="text-xs text-muted-foreground">
-                  Deposit real prize money that winners automatically claim & withdraw
+                  Deposit real prize money that winners automatically receive in their wallet
                 </p>
               </div>
               <Switch
@@ -377,7 +368,7 @@ export const CreateRoomModal: React.FC<CreateRoomModalProps> = ({
                         onClick={() => setPrizeAmountInput(String(amt))}
                         className={`text-xs px-2.5 py-1 rounded-full border font-semibold transition-colors ${
                           prizeAmountNgn === amt
-                            ? 'bg-amber-500 text-white border-amber-500'
+                            ? 'bg-amber-600 text-white border-amber-600'
                             : 'bg-background hover:bg-muted border-border'
                         }`}
                       >
@@ -390,7 +381,7 @@ export const CreateRoomModal: React.FC<CreateRoomModalProps> = ({
                 {/* Host Payout Split Rules */}
                 <div className="space-y-2">
                   <label className="text-xs font-semibold uppercase tracking-wider text-muted-foreground flex items-center gap-1.5">
-                    <Trophy className="w-3.5 h-3.5 text-amber-500" />
+                    <FaIcon icon="fa-trophy" className="text-amber-500 text-xs" />
                     Winner Payout Rule
                   </label>
                   <div className="grid grid-cols-2 gap-2">
@@ -451,9 +442,9 @@ export const CreateRoomModal: React.FC<CreateRoomModalProps> = ({
 
                 {/* Live Payout Breakdown Preview */}
                 {prizeAmountNgn >= 500 && resolvedSplits.length > 0 && (
-                  <div className="p-3 rounded-lg bg-background/90 border border-amber-500/30 space-y-1.5">
-                    <div className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground flex items-center gap-1">
-                      <ShieldCheck className="w-3.5 h-3.5 text-emerald-500" />
+                  <div className="p-3 rounded-lg bg-background border border-amber-500/30 space-y-1.5">
+                    <div className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground flex items-center gap-1.5">
+                      <FaIcon icon="fa-shield-halved" className="text-emerald-500 text-xs" />
                       Winner Redemption Preview
                     </div>
                     <div className="flex flex-wrap gap-2">
@@ -469,11 +460,11 @@ export const CreateRoomModal: React.FC<CreateRoomModalProps> = ({
                   </div>
                 )}
 
-                {/* Funding Source Selector (Wallet vs Flutterwave) */}
+                {/* Funding Source Selector */}
                 <div className="space-y-1.5">
                   <label className="text-xs font-semibold uppercase tracking-wider text-muted-foreground flex items-center justify-between">
-                    <span className="flex items-center gap-1">
-                      <Wallet className="w-3.5 h-3.5 text-emerald-500" />
+                    <span className="flex items-center gap-1.5">
+                      <FaIcon icon="fa-wallet" className="text-emerald-500 text-xs" />
                       Funding Source
                     </span>
                     <span className="text-emerald-600 dark:text-emerald-400">
@@ -511,7 +502,7 @@ export const CreateRoomModal: React.FC<CreateRoomModalProps> = ({
                   </div>
                 </div>
 
-                {/* Minimum Players to Unlock Payout */}
+                {/* Minimum Players */}
                 <div className="flex items-center justify-between gap-2 text-xs">
                   <span className="text-muted-foreground font-medium">
                     Minimum players required to pay out prize:
@@ -524,7 +515,7 @@ export const CreateRoomModal: React.FC<CreateRoomModalProps> = ({
                         onClick={() => setMinPlayers(m)}
                         className={`px-2 py-1 rounded border font-semibold ${
                           minPlayers === m
-                            ? 'bg-amber-500 text-white border-amber-500'
+                            ? 'bg-amber-600 text-white border-amber-600'
                             : 'bg-background border-border'
                         }`}
                       >
@@ -551,7 +542,7 @@ export const CreateRoomModal: React.FC<CreateRoomModalProps> = ({
                 }`}
               >
                 <div className="flex items-center gap-2 font-semibold text-sm">
-                  <Globe className="w-4 h-4 text-veno-primary shrink-0" />
+                  <FaIcon icon="fa-globe" className="text-veno-primary text-xs shrink-0" />
                   Open Public Room
                 </div>
                 <p className="text-xs text-muted-foreground mt-1">
@@ -568,7 +559,7 @@ export const CreateRoomModal: React.FC<CreateRoomModalProps> = ({
                 }`}
               >
                 <div className="flex items-center gap-2 font-semibold text-sm">
-                  <Lock className="w-4 h-4 text-orange-500 shrink-0" />
+                  <FaIcon icon="fa-lock" className="text-orange-500 text-xs shrink-0" />
                   Private Code Room
                 </div>
                 <p className="text-xs text-muted-foreground mt-1">
@@ -581,7 +572,7 @@ export const CreateRoomModal: React.FC<CreateRoomModalProps> = ({
           {/* Subject / Topic */}
           <div className="space-y-2">
             <label className="text-sm font-medium flex items-center gap-2">
-              <BookOpen className="w-4 h-4 text-veno-primary" />
+              <FaIcon icon="fa-book-open" className="text-veno-primary text-xs" />
               Subject / Topic
             </label>
             <Input
@@ -627,7 +618,7 @@ export const CreateRoomModal: React.FC<CreateRoomModalProps> = ({
           {/* Difficulty */}
           <div className="space-y-2">
             <label className="text-sm font-medium flex items-center gap-2">
-              <Sparkles className="w-4 h-4 text-amber-500" />
+              <FaIcon icon="fa-wand-magic-sparkles" className="text-amber-500 text-xs" />
               Difficulty Level
             </label>
             <div className="grid grid-cols-4 gap-2">
@@ -651,7 +642,7 @@ export const CreateRoomModal: React.FC<CreateRoomModalProps> = ({
           {/* Duration & Questions */}
           <div className="space-y-2">
             <label className="text-sm font-medium flex items-center gap-2">
-              <Clock className="w-4 h-4 text-veno-primary" />
+              <FaIcon icon="fa-clock" className="text-veno-primary text-xs" />
               Match Length
             </label>
             <div className="grid grid-cols-2 gap-2">
@@ -669,7 +660,10 @@ export const CreateRoomModal: React.FC<CreateRoomModalProps> = ({
                       : 'border-border hover:border-muted-foreground/50'
                   }`}
                 >
-                  <div className="font-semibold text-sm">{opt.label}</div>
+                  <div className="font-semibold text-sm flex items-center gap-1.5">
+                    <span>{opt.label}</span>
+                    {opt.isHighStakes && <FaIcon icon="fa-bolt" className="text-orange-500 text-xs" />}
+                  </div>
                   <div className="text-xs text-muted-foreground">{opt.questions} fresh AI questions</div>
                 </motion.button>
               ))}
@@ -679,7 +673,7 @@ export const CreateRoomModal: React.FC<CreateRoomModalProps> = ({
           {/* Max Players */}
           <div className="space-y-2">
             <label className="text-sm font-medium flex items-center gap-2">
-              <Users className="w-4 h-4 text-veno-primary" />
+              <FaIcon icon="fa-users" className="text-veno-primary text-xs" />
               Max Players
             </label>
             <div className="grid grid-cols-4 gap-2">
@@ -715,31 +709,30 @@ export const CreateRoomModal: React.FC<CreateRoomModalProps> = ({
               type="button"
               onClick={handleCreateRoom}
               disabled={!subjectInput.trim() || !isPrizeConfigValid || isCreating}
-              className={`flex-1 ${
+              className={`flex-1 text-white font-bold ${
                 enablePrizePool
-                  ? 'bg-gradient-to-r from-amber-500 to-emerald-600 hover:from-amber-600 hover:to-emerald-700 text-white font-bold'
+                  ? 'bg-emerald-600 hover:bg-emerald-700'
                   : 'bg-veno-primary hover:bg-veno-primary/90'
               }`}
             >
               {isCreating ? (
                 <>
-                  <Loader2 className="w-4 h-4 mr-2 animate-spin" />
+                  <FaIcon icon="fa-spinner" className="mr-2 fa-spin text-xs" />
                   {enablePrizePool ? 'Preparing Escrow...' : 'Generating Questions...'}
                 </>
               ) : enablePrizePool ? (
                 <>
-                  {fundingSource === 'wallet' && canPayFromWallet ? (
-                    <Wallet className="w-4 h-4 mr-2" />
-                  ) : (
-                    <Banknote className="w-4 h-4 mr-2" />
-                  )}
+                  <FaIcon
+                    icon={fundingSource === 'wallet' && canPayFromWallet ? 'fa-wallet' : 'fa-money-bill-wave'}
+                    className="mr-2 text-xs"
+                  />
                   {fundingSource === 'wallet' && canPayFromWallet
                     ? `Pay ${formatNaira(prizeAmountNgn)} from Wallet`
                     : `Deposit ${formatNaira(prizeAmountNgn)} & Launch`}
                 </>
               ) : (
                 <>
-                  <Zap className="w-4 h-4 mr-2" />
+                  <FaIcon icon="fa-bolt" className="mr-2 text-xs" />
                   Launch Room
                 </>
               )}
