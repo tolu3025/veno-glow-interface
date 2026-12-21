@@ -11,6 +11,7 @@ import {
   BookOpen,
   Sparkles,
   KeyRound,
+  Banknote,
 } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { Button } from '@/components/ui/button';
@@ -20,7 +21,7 @@ import { Badge } from '@/components/ui/badge';
 import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/providers/AuthProvider';
 import { toast } from '@/hooks/use-toast';
-import { ChallengeRoom, formatDurationLabel } from '@/types/challengeRoom';
+import { ChallengeRoom, formatDurationLabel, formatNaira } from '@/types/challengeRoom';
 
 interface OpenRoomsListProps {
   onCreateRoomClick: () => void;
@@ -68,7 +69,10 @@ export const OpenRoomsList: React.FC<OpenRoomsListProps> = ({ onCreateRoomClick 
       }
 
       setSetupNeeded(false);
-      const list = (roomRows || []) as ChallengeRoom[];
+      // Only show free rooms OR funded cash prize rooms (hide unfunded pending_deposit rooms)
+      const list = ((roomRows || []) as ChallengeRoom[]).filter(
+        (r) => !r.has_prize_pool || r.prize_status === 'funded'
+      );
       if (list.length === 0) {
         setRooms([]);
         return;
@@ -245,6 +249,12 @@ export const OpenRoomsList: React.FC<OpenRoomsListProps> = ({ onCreateRoomClick 
                   <div className="space-y-2">
                     <div className="flex items-start justify-between gap-2">
                       <div className="min-w-0">
+                        {room.has_prize_pool && room.prize_status === 'funded' && Number(room.prize_pool_ngn) > 0 && (
+                          <div className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-500 text-white text-[11px] font-extrabold mb-1">
+                            <Banknote className="w-3 h-3" />
+                            {formatNaira(Number(room.prize_pool_ngn))} CASH PRIZE
+                          </div>
+                        )}
                         <h3 className="font-bold text-base leading-snug break-words">
                           {room.title}
                         </h3>

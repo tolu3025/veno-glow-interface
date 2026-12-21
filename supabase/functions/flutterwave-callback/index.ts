@@ -89,6 +89,8 @@ serve(async (req) => {
     let purchaseType: string | null = null;
     let tutorialId: string | null = null;
     let purchaseId: string | null = null;
+    let roomId: string | null = null;
+    let roomCode: string | null = null;
     let isWebhook = false;
 
     if (req.method === 'GET') {
@@ -101,6 +103,8 @@ serve(async (req) => {
       purchaseType = url.searchParams.get('purchase_type');
       tutorialId = url.searchParams.get('tutorial_id');
       purchaseId = url.searchParams.get('purchase_id');
+      roomId = url.searchParams.get('room_id');
+      roomCode = url.searchParams.get('room_code');
       frontendUrl = sanitizeFrontendUrl(url.searchParams.get('frontend_url'));
 
       console.log('Flutterwave redirect received (GET):', {
@@ -142,6 +146,8 @@ serve(async (req) => {
         purchaseType = body.data.meta?.purchase_type || null;
         tutorialId = body.data.meta?.tutorial_id || null;
         purchaseId = body.data.meta?.purchase_id || null;
+        roomId = body.data.meta?.room_id || null;
+        roomCode = body.data.meta?.room_code || null;
         frontendUrl = sanitizeFrontendUrl(body.data.meta?.frontend_url);
       } else {
         // Manual verification call from frontend
@@ -153,6 +159,8 @@ serve(async (req) => {
         purchaseType = body.purchase_type || null;
         tutorialId = body.tutorial_id || null;
         purchaseId = body.purchase_id || null;
+        roomId = body.room_id || null;
+        roomCode = body.room_code || null;
         if (body.frontend_url) {
           frontendUrl = sanitizeFrontendUrl(body.frontend_url);
         }
@@ -274,9 +282,100 @@ serve(async (req) => {
         frontendUrl = sanitizeFrontendUrl(meta.frontend_url);
       }
 
-      const resolvedPurchaseType = meta.purchase_type || purchaseType;
+      const resolvedPurchaseType = meta.purchase_type || purchaseType || (verifiedTxRef?.startsWith('veno_prize_') ? 'prize_room' : null);
       const resolvedTutorialId = meta.tutorial_id || tutorialId;
       const resolvedPurchaseId = meta.purchase_id || purchaseId;
+      const resolvedRoomId = meta.room_id || roomId;
+      const resolvedRoomCode = meta.room_code || roomCode;
+
+      if (resolvedPurchaseType === 'prize_room') {
+        let prizeRoom: any = null;
+        if (resolvedRoomId) {
+          const { data } = await supabase
+            .from('challenge_rooms')
+            .select('id, room_code, title, host_id, prize_pool_ngn, prize_status')
+            .eq('id', resolvedRoomId)
+            .maybeSingle();
+          prizeRoom = data;
+        } else if (verifiedTxRef) {
+          const { data } = await supabase
+            .from('challenge_rooms')
+            .select('id, room_code, title, host_id, prize_pool_ngn, prize_status')
+            .eq('prize_payment_ref', verifiedTxRef)
+            .maybeSingle();
+          prizeRoom = data;
+        }
+
+        if (prizeRoom) {
+          const expectedNgn = Number(prizeRoom.prize_pool_ngn || 0);
+          const paidAmount = Number(verifiedTx.amount || 0);
+          const currencyOk = !verifiedTx.currency || String(verifiedTx.currency).toUpperCase() === 'NGN';
+
+          if (!currencyOk || paidAmount + 0.01 < expectedNgn) {
+            if (req.method === 'GET') {
+              return new Response(null, {
+                status: 302,
+                headers: { ...corsHeaders, 'Location': buildFailedUrl('amount_mismatch') },
+              });
+            }
+            return new Response(
+              JSON.stringify({ success: false, error: 'Prize deposit amount mismatch' }),
+              { status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+            );
+          }
+
+          await supabase
+            .from('challenge_rooms')
+            .update({
+              prize_status: 'funded',
+              prize_transaction_id: verifiedTxId,
+              prize_payment_ref: verifiedTxRef,
+              prize_funded_at: new Date().toISOString(),
+            })
+            .eq('id', prizeRoom.id);
+
+          if (prizeRoom.host_id) {
+            await recordPaymentActivity(
+              supabase,
+              prizeRoom.host_id,
+              verifiedTx.customer?.email || null,
+              {
+                type: 'prize_pool_deposit',
+                description: `Funded Open House prize pool (₦${expectedNgn.toLocaleString()}) for room ${prizeRoom.room_code}`,
+                timestamp: new Date().toISOString(),
+              }
+            );
+          }
+        }
+
+        const finalRoomCode = prizeRoom?.room_code || resolvedRoomCode || '';
+        const finalAmount = prizeRoom?.prize_pool_ngn || verifiedTx.amount || 0;
+
+        if (req.method === 'GET') {
+          const successUrl = new URL(`${frontendUrl}/payment/success`);
+          successUrl.searchParams.set('type', 'prize_room');
+          if (finalRoomCode) successUrl.searchParams.set('room_code', finalRoomCode);
+          if (finalAmount) successUrl.searchParams.set('amount', String(finalAmount));
+          if (verifiedTxRef) successUrl.searchParams.set('tx_ref', verifiedTxRef);
+          if (verifiedTxId) successUrl.searchParams.set('transaction_id', verifiedTxId);
+
+          return new Response(null, {
+            status: 302,
+            headers: { ...corsHeaders, 'Location': successUrl.toString() },
+          });
+        }
+
+        return new Response(
+          JSON.stringify({
+            success: true,
+            status: 'successful',
+            type: 'prize_room',
+            room_code: finalRoomCode,
+            amount: finalAmount,
+          }),
+          { headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+        );
+      }
 
       if (resolvedPurchaseType === 'tutorial') {
         if (resolvedPurchaseId) {

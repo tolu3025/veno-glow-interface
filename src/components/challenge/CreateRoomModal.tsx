@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { motion } from 'framer-motion';
 import {
   BookOpen,
@@ -10,20 +10,32 @@ import {
   Loader2,
   Zap,
   Gamepad2,
+  Banknote,
+  ShieldCheck,
+  Trophy,
 } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
+import { Switch } from '@/components/ui/switch';
 import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/providers/AuthProvider';
 import { toast } from '@/hooks/use-toast';
-import { generateRoomCode } from '@/types/challengeRoom';
+import {
+  PrizeDistributionMode,
+  calculatePrizeBreakdown,
+  formatNaira,
+  generateRoomCode,
+  ordinalRank,
+} from '@/types/challengeRoom';
+import { PrizeRoomService } from '@/services/prizeRoomService';
 
 interface CreateRoomModalProps {
   isOpen: boolean;
   onClose: () => void;
   defaultSubject?: string;
+  defaultEnablePrize?: boolean;
 }
 
 const POPULAR_SUBJECTS = [
@@ -53,11 +65,25 @@ const DIFFICULTY_OPTIONS: Array<{ value: 'easy' | 'medium' | 'hard' | 'expert'; 
 ];
 
 const MAX_PLAYER_OPTIONS = [5, 10, 20, 50];
+const QUICK_PRIZE_AMOUNTS = [1000, 2500, 5000, 10000, 25000];
+
+const DISTRIBUTION_PRESETS: Array<{
+  mode: PrizeDistributionMode;
+  label: string;
+  desc: string;
+  splits: number[];
+}> = [
+  { mode: 'winner_takes_all', label: 'Winner Takes All', desc: '100% to 1st', splits: [100] },
+  { mode: 'top_2', label: 'Top 2 Split', desc: '70% / 30%', splits: [70, 30] },
+  { mode: 'top_3', label: 'Top 3 Podium', desc: '50% / 30% / 20%', splits: [50, 30, 20] },
+  { mode: 'custom', label: 'Custom Split', desc: 'Set your own %', splits: [60, 25, 15] },
+];
 
 export const CreateRoomModal: React.FC<CreateRoomModalProps> = ({
   isOpen,
   onClose,
   defaultSubject = '',
+  defaultEnablePrize = false,
 }) => {
   const { user } = useAuth();
   const navigate = useNavigate();
@@ -68,24 +94,59 @@ export const CreateRoomModal: React.FC<CreateRoomModalProps> = ({
   const [durationSeconds, setDurationSeconds] = useState<number>(120);
   const [maxPlayers, setMaxPlayers] = useState<number>(20);
   const [isPublic, setIsPublic] = useState<boolean>(true);
+
+  // Open House Cash Prize Settings
+  const [enablePrizePool, setEnablePrizePool] = useState<boolean>(defaultEnablePrize);
+  const [prizeAmountInput, setPrizeAmountInput] = useState<string>('5000');
+  const [distributionMode, setDistributionMode] = useState<PrizeDistributionMode>('top_3');
+  const [customSplits, setCustomSplits] = useState<[string, string, string]>(['60', '25', '15']);
+  const [minPlayers, setMinPlayers] = useState<number>(2);
+
   const [isCreating, setIsCreating] = useState(false);
 
   useEffect(() => {
-    if (defaultSubject) {
-      setSubjectInput(defaultSubject);
+    if (isOpen) {
+      setEnablePrizePool(defaultEnablePrize);
+      if (defaultSubject) setSubjectInput(defaultSubject);
     }
-  }, [defaultSubject]);
+  }, [isOpen, defaultEnablePrize, defaultSubject]);
 
   const selectedDurationMeta =
     DURATION_OPTIONS.find((d) => d.value === durationSeconds) || DURATION_OPTIONS[1];
 
+  const prizeAmountNgn = Math.max(0, parseInt(prizeAmountInput.replace(/\D/g, ''), 10) || 0);
+
+  const resolvedSplits = useMemo(() => {
+    if (distributionMode === 'winner_takes_all') return [100];
+    if (distributionMode === 'top_2') return [70, 30];
+    if (distributionMode === 'top_3') return [50, 30, 20];
+    return customSplits
+      .map((s) => Math.max(0, parseInt(s, 10) || 0))
+      .filter((n) => n > 0);
+  }, [distributionMode, customSplits]);
+
+  const customSplitSum = useMemo(() => {
+    if (distributionMode !== 'custom') return 100;
+    return customSplits.reduce((sum, s) => sum + (parseInt(s, 10) || 0), 0);
+  }, [distributionMode, customSplits]);
+
+  const prizeBreakdown = useMemo(
+    () => calculatePrizeBreakdown(prizeAmountNgn, resolvedSplits),
+    [prizeAmountNgn, resolvedSplits]
+  );
+
+  const isPrizeConfigValid =
+    !enablePrizePool ||
+    (prizeAmountNgn >= 500 &&
+      resolvedSplits.length >= 1 &&
+      (distributionMode !== 'custom' || customSplitSum === 100));
+
   const handleCreateRoom = async () => {
     const cleanSubject = subjectInput.trim();
-    if (!cleanSubject || !user) return;
+    if (!cleanSubject || !user || !isPrizeConfigValid) return;
 
     setIsCreating(true);
     try {
-      // Fetch host display name
       const { data: profile } = await supabase
         .from('profiles')
         .select('display_name, email')
@@ -100,7 +161,6 @@ export const CreateRoomModal: React.FC<CreateRoomModalProps> = ({
         user.email?.split('@')[0] ||
         'Host';
 
-      // Generate fresh, verified questions using upgraded AI generator
       const { data: questionsData, error: questionsError } = await supabase.functions.invoke(
         'generate-challenge-questions',
         {
@@ -114,29 +174,45 @@ export const CreateRoomModal: React.FC<CreateRoomModalProps> = ({
       );
 
       if (questionsError) throw questionsError;
-      if (!questionsData?.questions || !Array.isArray(questionsData.questions) || questionsData.questions.length === 0) {
+      if (
+        !questionsData?.questions ||
+        !Array.isArray(questionsData.questions) ||
+        questionsData.questions.length === 0
+      ) {
         throw new Error(questionsData?.error || 'Could not generate questions for this room');
       }
 
       const roomCode = generateRoomCode();
-      const finalTitle = roomTitle.trim() || `${cleanSubject} Arena`;
+      const finalTitle =
+        roomTitle.trim() ||
+        (enablePrizePool
+          ? `${cleanSubject} ${formatNaira(prizeAmountNgn)} Prize Cup`
+          : `${cleanSubject} Arena`);
+
+      const insertPayload: Record<string, any> = {
+        room_code: roomCode,
+        title: finalTitle,
+        host_id: user.id,
+        host_name: hostName,
+        subject: cleanSubject,
+        difficulty: questionsData.difficulty || difficulty,
+        duration_seconds: durationSeconds,
+        max_players: maxPlayers,
+        is_public: isPublic,
+        status: 'waiting',
+        questions: questionsData.questions,
+        expires_at: new Date(Date.now() + 4 * 60 * 60 * 1000).toISOString(),
+        has_prize_pool: enablePrizePool,
+        prize_pool_ngn: enablePrizePool ? prizeAmountNgn : 0,
+        prize_status: enablePrizePool ? 'pending_deposit' : 'none',
+        prize_distribution_mode: enablePrizePool ? distributionMode : 'winner_takes_all',
+        prize_splits: enablePrizePool ? resolvedSplits : [100],
+        prize_min_players: enablePrizePool ? Math.max(2, minPlayers) : 2,
+      };
 
       const { data: room, error: roomError } = await (supabase as any)
         .from('challenge_rooms')
-        .insert({
-          room_code: roomCode,
-          title: finalTitle,
-          host_id: user.id,
-          host_name: hostName,
-          subject: cleanSubject,
-          difficulty: questionsData.difficulty || difficulty,
-          duration_seconds: durationSeconds,
-          max_players: maxPlayers,
-          is_public: isPublic,
-          status: 'waiting',
-          questions: questionsData.questions,
-          expires_at: new Date(Date.now() + 4 * 60 * 60 * 1000).toISOString(),
-        })
+        .insert(insertPayload)
         .select()
         .single();
 
@@ -153,6 +229,32 @@ export const CreateRoomModal: React.FC<CreateRoomModalProps> = ({
 
       if (joinError) throw joinError;
 
+      if (enablePrizePool) {
+        toast({
+          title: 'Opening Flutterwave Deposit...',
+          description: `Complete your ${formatNaira(prizeAmountNgn)} deposit to unlock room ${roomCode} live!`,
+        });
+
+        try {
+          await PrizeRoomService.initiatePrizeDeposit(room.id);
+          onClose();
+          // Also navigate to the room so if Chrome Custom Tab closes, host is already in their lobby
+          navigate(`/cbt/room/${roomCode}`);
+        } catch (depositErr: any) {
+          console.error('Deposit initiation failed, routing host to room lobby to retry:', depositErr);
+          toast({
+            title: 'Room created — deposit pending',
+            description:
+              depositErr?.message ||
+              'You can complete the prize deposit inside your room lobby.',
+            variant: 'destructive',
+          });
+          onClose();
+          navigate(`/cbt/room/${roomCode}`);
+        }
+        return;
+      }
+
       toast({
         title: isPublic ? 'Open Room Created!' : 'Private Room Created!',
         description: `Room code ${roomCode} is ready. Invite players or wait for them to join!`,
@@ -165,9 +267,10 @@ export const CreateRoomModal: React.FC<CreateRoomModalProps> = ({
       const msg = err?.message || 'Failed to create room. Please try again.';
       toast({
         title: 'Could not create room',
-        description: msg.includes('challenge_rooms')
-          ? 'Open Rooms database tables are not set up yet. Please run the Supabase SQL script.'
-          : msg,
+        description:
+          msg.includes('challenge_rooms') || msg.includes('prize_pool_ngn')
+            ? 'Database update needed: please run the updated Supabase SQL setup script.'
+            : msg,
         variant: 'destructive',
       });
     } finally {
@@ -180,15 +283,191 @@ export const CreateRoomModal: React.FC<CreateRoomModalProps> = ({
       <DialogContent className="sm:max-w-lg max-h-[90vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2 text-xl">
-            <Gamepad2 className="w-5 h-5 text-veno-primary" />
-            Create Multiplayer Game Room
+            {enablePrizePool ? (
+              <Banknote className="w-5 h-5 text-amber-500" />
+            ) : (
+              <Gamepad2 className="w-5 h-5 text-veno-primary" />
+            )}
+            {enablePrizePool ? 'Host Open House Prize Room' : 'Create Multiplayer Game Room'}
           </DialogTitle>
           <DialogDescription>
-            Host an open multiplayer quiz arena where multiple players compete live on the same fresh questions.
+            {enablePrizePool
+              ? 'Deposit a Naira prize pool via Flutterwave and configure how winners share the cash.'
+              : 'Host an open multiplayer quiz arena where multiple players compete live on fresh questions.'}
           </DialogDescription>
         </DialogHeader>
 
         <div className="space-y-5 py-2">
+          {/* Open House Cash Prize Pool Toggle & Settings */}
+          <div
+            className={`p-4 rounded-xl border-2 transition-all space-y-4 ${
+              enablePrizePool
+                ? 'border-amber-500/60 bg-amber-500/5'
+                : 'border-border bg-muted/20'
+            }`}
+          >
+            <div className="flex items-center justify-between gap-3">
+              <div className="space-y-0.5">
+                <div className="font-bold text-sm flex items-center gap-1.5">
+                  <Banknote className="w-4 h-4 text-amber-500" />
+                  Open House Cash Prize Pool (₦)
+                </div>
+                <p className="text-xs text-muted-foreground">
+                  Deposit real prize money that winners automatically claim & withdraw
+                </p>
+              </div>
+              <Switch
+                checked={enablePrizePool}
+                onCheckedChange={setEnablePrizePool}
+                aria-label="Enable Open House Cash Prize Pool"
+              />
+            </div>
+
+            {enablePrizePool && (
+              <div className="space-y-4 pt-2 border-t border-amber-500/25">
+                {/* Prize Deposit Amount */}
+                <div className="space-y-2">
+                  <label className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                    Prize Pool Deposit Amount (NGN • Min ₦500)
+                  </label>
+                  <div className="relative">
+                    <span className="absolute left-3 top-1/2 -translate-y-1/2 font-bold text-amber-600 dark:text-amber-400">
+                      ₦
+                    </span>
+                    <Input
+                      inputMode="numeric"
+                      value={prizeAmountInput}
+                      onChange={(e) => setPrizeAmountInput(e.target.value.replace(/\D/g, ''))}
+                      placeholder="5000"
+                      className="pl-8 font-bold text-base"
+                    />
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {QUICK_PRIZE_AMOUNTS.map((amt) => (
+                      <button
+                        key={amt}
+                        type="button"
+                        onClick={() => setPrizeAmountInput(String(amt))}
+                        className={`text-xs px-2.5 py-1 rounded-full border font-semibold transition-colors ${
+                          prizeAmountNgn === amt
+                            ? 'bg-amber-500 text-white border-amber-500'
+                            : 'bg-background hover:bg-muted border-border'
+                        }`}
+                      >
+                        {formatNaira(amt)}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {/* Host Payout Split Rules */}
+                <div className="space-y-2">
+                  <label className="text-xs font-semibold uppercase tracking-wider text-muted-foreground flex items-center gap-1.5">
+                    <Trophy className="w-3.5 h-3.5 text-amber-500" />
+                    Winner Payout Rule
+                  </label>
+                  <div className="grid grid-cols-2 gap-2">
+                    {DISTRIBUTION_PRESETS.map((preset) => (
+                      <button
+                        key={preset.mode}
+                        type="button"
+                        onClick={() => setDistributionMode(preset.mode)}
+                        className={`p-2.5 rounded-lg border-2 text-left transition-all ${
+                          distributionMode === preset.mode
+                            ? 'border-amber-500 bg-amber-500/15'
+                            : 'border-border bg-background hover:border-muted-foreground/50'
+                        }`}
+                      >
+                        <div className="font-semibold text-xs sm:text-sm">{preset.label}</div>
+                        <div className="text-[11px] text-muted-foreground">{preset.desc}</div>
+                      </button>
+                    ))}
+                  </div>
+
+                  {distributionMode === 'custom' && (
+                    <div className="space-y-1.5 pt-1">
+                      <div className="grid grid-cols-3 gap-2">
+                        {(['1st %', '2nd %', '3rd %'] as const).map((label, idx) => (
+                          <div key={label}>
+                            <label className="text-[11px] text-muted-foreground">{label}</label>
+                            <Input
+                              inputMode="numeric"
+                              value={customSplits[idx]}
+                              onChange={(e) => {
+                                const val = e.target.value.replace(/\D/g, '').slice(0, 3);
+                                const next: [string, string, string] = [...customSplits] as [
+                                  string,
+                                  string,
+                                  string
+                                ];
+                                next[idx] = val;
+                                setCustomSplits(next);
+                              }}
+                              className="h-8 text-sm font-mono"
+                            />
+                          </div>
+                        ))}
+                      </div>
+                      <p
+                        className={`text-xs ${
+                          customSplitSum === 100
+                            ? 'text-emerald-600 dark:text-emerald-400'
+                            : 'text-destructive font-medium'
+                        }`}
+                      >
+                        Total split: {customSplitSum}%{' '}
+                        {customSplitSum !== 100 ? '(must equal 100%)' : '✓'}
+                      </p>
+                    </div>
+                  )}
+                </div>
+
+                {/* Live Payout Breakdown Preview */}
+                {prizeAmountNgn >= 500 && resolvedSplits.length > 0 && (
+                  <div className="p-3 rounded-lg bg-background/90 border border-amber-500/30 space-y-1.5">
+                    <div className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground flex items-center gap-1">
+                      <ShieldCheck className="w-3.5 h-3.5 text-emerald-500" />
+                      Winner Redemption Preview
+                    </div>
+                    <div className="flex flex-wrap gap-2">
+                      {prizeBreakdown.map((tier) => (
+                        <span
+                          key={tier.rank}
+                          className="text-xs px-2.5 py-1 rounded-md bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 font-bold"
+                        >
+                          {ordinalRank(tier.rank)}: {formatNaira(tier.amountNgn)} ({tier.percent}%)
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {/* Minimum Players to Unlock Payout */}
+                <div className="flex items-center justify-between gap-2 text-xs">
+                  <span className="text-muted-foreground font-medium">
+                    Minimum players required to pay out prize:
+                  </span>
+                  <div className="flex gap-1">
+                    {[2, 3, 5, 10].map((m) => (
+                      <button
+                        key={m}
+                        type="button"
+                        onClick={() => setMinPlayers(m)}
+                        className={`px-2 py-1 rounded border font-semibold ${
+                          minPlayers === m
+                            ? 'bg-amber-500 text-white border-amber-500'
+                            : 'bg-background border-border'
+                        }`}
+                      >
+                        {m}+
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </div>
+            )}
+          </div>
+
           {/* Visibility Toggle */}
           <div className="space-y-2">
             <label className="text-sm font-medium">Room Visibility</label>
@@ -265,7 +544,13 @@ export const CreateRoomModal: React.FC<CreateRoomModalProps> = ({
             <Input
               value={roomTitle}
               onChange={(e) => setRoomTitle(e.target.value)}
-              placeholder={subjectInput.trim() ? `${subjectInput.trim()} Arena` : 'e.g., Friday Night Physics Cup'}
+              placeholder={
+                subjectInput.trim()
+                  ? enablePrizePool
+                    ? `${subjectInput.trim()} ${formatNaira(prizeAmountNgn)} Prize Cup`
+                    : `${subjectInput.trim()} Arena`
+                  : 'e.g., Friday Night Cash Cup'
+              }
               maxLength={60}
             />
           </div>
@@ -360,13 +645,22 @@ export const CreateRoomModal: React.FC<CreateRoomModalProps> = ({
             <Button
               type="button"
               onClick={handleCreateRoom}
-              disabled={!subjectInput.trim() || isCreating}
-              className="flex-1 bg-veno-primary hover:bg-veno-primary/90"
+              disabled={!subjectInput.trim() || !isPrizeConfigValid || isCreating}
+              className={`flex-1 ${
+                enablePrizePool
+                  ? 'bg-gradient-to-r from-amber-500 to-emerald-600 hover:from-amber-600 hover:to-emerald-700 text-white font-bold'
+                  : 'bg-veno-primary hover:bg-veno-primary/90'
+              }`}
             >
               {isCreating ? (
                 <>
                   <Loader2 className="w-4 h-4 mr-2 animate-spin" />
-                  Generating Fresh Questions...
+                  {enablePrizePool ? 'Preparing Escrow...' : 'Generating Questions...'}
+                </>
+              ) : enablePrizePool ? (
+                <>
+                  <Banknote className="w-4 h-4 mr-2" />
+                  Deposit {formatNaira(prizeAmountNgn)} & Launch
                 </>
               ) : (
                 <>

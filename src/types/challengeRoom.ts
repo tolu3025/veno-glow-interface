@@ -5,6 +5,9 @@ export interface ChallengeQuestion {
   explanation?: string;
 }
 
+export type PrizeStatus = 'none' | 'pending_deposit' | 'funded' | 'distributed' | 'refunded';
+export type PrizeDistributionMode = 'winner_takes_all' | 'top_2' | 'top_3' | 'custom';
+
 export interface ChallengeRoom {
   id: string;
   room_code: string;
@@ -24,6 +27,16 @@ export interface ChallengeRoom {
   completed_at: string | null;
   expires_at: string;
   created_at: string;
+  // Open House Cash Prize Pool fields
+  has_prize_pool?: boolean;
+  prize_pool_ngn?: number;
+  prize_status?: PrizeStatus;
+  prize_distribution_mode?: PrizeDistributionMode;
+  prize_splits?: number[];
+  prize_min_players?: number;
+  prize_payment_ref?: string | null;
+  prize_transaction_id?: string | null;
+  prize_funded_at?: string | null;
 }
 
 export interface RoomParticipant {
@@ -41,8 +54,66 @@ export interface RoomParticipant {
   finished_at: string | null;
 }
 
+export interface PrizePayoutAllocation {
+  id: string;
+  room_id: string;
+  user_id: string;
+  display_name: string;
+  rank: number;
+  share_percent: number;
+  amount_ngn: number;
+  status: 'claimable' | 'withdrawal_requested' | 'paid' | 'cancelled';
+  created_at: string;
+  room_title?: string;
+  room_code?: string;
+  room_subject?: string;
+}
+
+export interface PrizeWithdrawalRequest {
+  id: string;
+  user_id: string;
+  user_email: string | null;
+  user_name: string | null;
+  amount_ngn: number;
+  bank_name: string;
+  account_number: string;
+  account_name: string;
+  allocation_ids: string[];
+  status: 'pending' | 'processing' | 'paid' | 'rejected';
+  payout_reference: string | null;
+  admin_note: string | null;
+  processed_by: string | null;
+  created_at: string;
+  processed_at: string | null;
+}
+
+export const NIGERIAN_BANKS = [
+  'OPay',
+  'PalmPay',
+  'Kuda Bank',
+  'Moniepoint MFB',
+  'Access Bank',
+  'GTBank (Guaranty Trust Bank)',
+  'Zenith Bank',
+  'First Bank of Nigeria',
+  'UBA (United Bank for Africa)',
+  'Fidelity Bank',
+  'FCMB',
+  'Sterling Bank',
+  'Stanbic IBTC Bank',
+  'Union Bank',
+  'Wema Bank / ALAT',
+  'Polaris Bank',
+  'Ecobank',
+  'Keystone Bank',
+  'Providus Bank',
+  'Unity Bank',
+  'Jaiz Bank',
+  'Lotus Bank',
+  'Other Nigerian Bank',
+];
+
 export function generateRoomCode(): string {
-  // Unambiguous uppercase alphanumeric characters (excludes 0/O, 1/I/L)
   const chars = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
   let code = '';
   for (let i = 0; i < 6; i++) {
@@ -51,10 +122,6 @@ export function generateRoomCode(): string {
   return code;
 }
 
-/**
- * Normalizes \(...\) and \[...\] LaTeX delimiters to $...$ and $$...$$
- * so remark-math + rehype-katex renders every formula cleanly.
- */
 export function formatMathForMarkdown(text: string): string {
   if (!text) return '';
   return text
@@ -77,4 +144,37 @@ export function formatDurationLabel(seconds: number): string {
   const mins = Math.floor(seconds / 60);
   const rem = seconds % 60;
   return rem === 0 ? `${mins} min` : `${mins}m ${rem}s`;
+}
+
+export function formatNaira(amount: number): string {
+  return `₦${Math.max(0, Math.round(amount || 0)).toLocaleString()}`;
+}
+
+export function ordinalRank(rank: number): string {
+  if (rank === 1) return '1st';
+  if (rank === 2) return '2nd';
+  if (rank === 3) return '3rd';
+  return `${rank}th`;
+}
+
+export function calculatePrizeBreakdown(
+  totalNgn: number,
+  splits: number[] | undefined
+): Array<{ rank: number; percent: number; amountNgn: number }> {
+  const validSplits =
+    Array.isArray(splits) && splits.length > 0
+      ? splits.filter((s) => Number(s) > 0).map((s) => Number(s))
+      : [100];
+  const sum = validSplits.reduce((acc, s) => acc + s, 0) || 100;
+  let distributed = 0;
+
+  return validSplits.map((weight, index) => {
+    const isLast = index === validSplits.length - 1;
+    const percent = Math.round((weight / sum) * 100);
+    const amountNgn = isLast
+      ? Math.max(0, totalNgn - distributed)
+      : Math.floor((totalNgn * weight) / sum);
+    distributed += amountNgn;
+    return { rank: index + 1, percent, amountNgn };
+  });
 }

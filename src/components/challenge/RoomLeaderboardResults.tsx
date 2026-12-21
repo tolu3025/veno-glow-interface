@@ -14,6 +14,8 @@ import {
   ChevronUp,
   BookOpen,
   Flag,
+  Banknote,
+  Wallet,
 } from 'lucide-react';
 import confetti from 'canvas-confetti';
 import ReactMarkdown from 'react-markdown';
@@ -25,10 +27,14 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Avatar, AvatarFallback } from '@/components/ui/avatar';
 import { CoinService, COIN_REWARDS } from '@/services/coinService';
+import { supabase } from '@/integrations/supabase/client';
+import { PrizeWithdrawalModal } from '@/components/challenge/PrizeWithdrawalModal';
 import {
   ChallengeRoom,
+  PrizePayoutAllocation,
   RoomParticipant,
   formatMathForMarkdown,
+  formatNaira,
   sortParticipants,
 } from '@/types/challengeRoom';
 
@@ -55,6 +61,9 @@ export const RoomLeaderboardResults: React.FC<RoomLeaderboardResultsProps> = ({
 }) => {
   const [coinsAwarded, setCoinsAwarded] = useState(0);
   const [showReview, setShowReview] = useState(false);
+  const [allocations, setAllocations] = useState<PrizePayoutAllocation[]>([]);
+  const [claimableWalletNgn, setClaimableWalletNgn] = useState(0);
+  const [showWithdrawModal, setShowWithdrawModal] = useState(false);
 
   const sorted = useMemo(() => sortParticipants(participants), [participants]);
   const myRank = sorted.findIndex((p) => p.user_id === currentUserId) + 1;
@@ -64,6 +73,58 @@ export const RoomLeaderboardResults: React.FC<RoomLeaderboardResultsProps> = ({
   const isCompleted = room.status === 'completed' || stillPlayingCount === 0;
   const isWinner = isCompleted && myRank === 1 && sorted.length >= 2;
   const isTopThree = myRank >= 1 && myRank <= 3;
+
+  // Load distributed cash prize allocations for this room + current user's claimable wallet balance
+  useEffect(() => {
+    if (!room.has_prize_pool) return;
+
+    const loadPrizes = async () => {
+      const [{ data: roomAllocs }, { data: myClaimable }] = await Promise.all([
+        (supabase as any)
+          .from('prize_payout_allocations')
+          .select('*')
+          .eq('room_id', room.id)
+          .order('rank', { ascending: true }),
+        (supabase as any)
+          .from('prize_payout_allocations')
+          .select('amount_ngn')
+          .eq('user_id', currentUserId)
+          .eq('status', 'claimable'),
+      ]);
+
+      if (Array.isArray(roomAllocs)) {
+        setAllocations(roomAllocs as PrizePayoutAllocation[]);
+      }
+      if (Array.isArray(myClaimable)) {
+        setClaimableWalletNgn(
+          myClaimable.reduce((s: number, r: any) => s + Number(r.amount_ngn || 0), 0)
+        );
+      }
+    };
+
+    loadPrizes();
+
+    const ch = supabase
+      .channel(`room-prizes-${room.id}`)
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'prize_payout_allocations', filter: `room_id=eq.${room.id}` },
+        () => loadPrizes()
+      )
+      .subscribe();
+
+    return () => {
+      supabase.removeChannel(ch);
+    };
+  }, [room.id, room.has_prize_pool, room.prize_status, isCompleted, currentUserId]);
+
+  const allocationByUser = useMemo(() => {
+    const map = new Map<string, PrizePayoutAllocation>();
+    allocations.forEach((a) => map.set(a.user_id, a));
+    return map;
+  }, [allocations]);
+
+  const myPrizeAllocation = allocationByUser.get(currentUserId);
 
   // Confetti + coin award for multiplayer room winner
   useEffect(() => {
@@ -143,6 +204,39 @@ export const RoomLeaderboardResults: React.FC<RoomLeaderboardResultsProps> = ({
           )}
         </div>
       </motion.div>
+
+      {/* Cash Prize Winner Banner & Instant Withdrawal CTA */}
+      {myPrizeAllocation && (
+        <Card className="p-5 border-2 border-emerald-500/60 bg-gradient-to-r from-emerald-500/15 via-amber-500/10 to-background">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div className="space-y-1">
+              <div className="inline-flex items-center gap-1.5 text-xs font-bold text-emerald-600 dark:text-emerald-400">
+                <Banknote className="w-4 h-4" />
+                OPEN HOUSE CASH PRIZE WON!
+              </div>
+              <h3 className="text-xl font-extrabold">
+                You won {formatNaira(myPrizeAllocation.amount_ngn)} ({myPrizeAllocation.share_percent}% share)!
+              </h3>
+              <p className="text-xs text-muted-foreground">
+                {myPrizeAllocation.status === 'claimable'
+                  ? 'Your winnings have been added to your Cash Prize Wallet. Request a bank withdrawal now!'
+                  : myPrizeAllocation.status === 'withdrawal_requested'
+                    ? 'Your withdrawal request is pending review by Veno Admin.'
+                    : 'Your prize has been paid out!'}
+              </p>
+            </div>
+            {myPrizeAllocation.status === 'claimable' && claimableWalletNgn >= 100 && (
+              <Button
+                onClick={() => setShowWithdrawModal(true)}
+                className="bg-emerald-600 hover:bg-emerald-700 text-white font-bold shrink-0"
+              >
+                <Wallet className="w-4 h-4 mr-2" />
+                Withdraw {formatNaira(claimableWalletNgn)}
+              </Button>
+            )}
+          </div>
+        </Card>
+      )}
 
       {/* Live status notice if other players are still answering */}
       {stillPlayingCount > 0 && room.status !== 'completed' && (
@@ -303,7 +397,13 @@ export const RoomLeaderboardResults: React.FC<RoomLeaderboardResultsProps> = ({
                   <div className="font-mono font-bold text-base text-veno-primary">
                     {p.score}
                   </div>
-                  <div className="text-[11px] text-muted-foreground">pts</div>
+                  {allocationByUser.get(p.user_id) ? (
+                    <div className="text-xs font-extrabold text-emerald-600 dark:text-emerald-400">
+                      +{formatNaira(allocationByUser.get(p.user_id)!.amount_ngn)}
+                    </div>
+                  ) : (
+                    <div className="text-[11px] text-muted-foreground">pts</div>
+                  )}
                 </div>
               </div>
             );
@@ -396,6 +496,22 @@ export const RoomLeaderboardResults: React.FC<RoomLeaderboardResultsProps> = ({
           Host Another Room
         </Button>
       </div>
+
+      <PrizeWithdrawalModal
+        isOpen={showWithdrawModal}
+        onClose={() => setShowWithdrawModal(false)}
+        claimableNgn={claimableWalletNgn}
+        onSuccess={() => {
+          setClaimableWalletNgn(0);
+          setAllocations((prev) =>
+            prev.map((a) =>
+              a.user_id === currentUserId && a.status === 'claimable'
+                ? { ...a, status: 'withdrawal_requested' }
+                : a
+            )
+          );
+        }}
+      />
     </div>
   );
 };

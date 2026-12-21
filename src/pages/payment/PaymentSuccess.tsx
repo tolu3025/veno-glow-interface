@@ -8,8 +8,18 @@ import { supabase } from '@/integrations/supabase/client';
 import { BillingService, FeatureType } from '@/services/billingService';
 import { Skeleton } from '@/components/ui/skeleton';
 
-function getDestinationForFeature(featureType: string | null, paymentType?: string | null) {
+function getDestinationForFeature(
+  featureType: string | null,
+  paymentType?: string | null,
+  roomCode?: string | null
+) {
   const type = featureType || paymentType;
+  if (type === 'prize_room') {
+    return {
+      path: roomCode ? `/cbt/room/${roomCode}` : '/cbt/streak-challenge',
+      label: roomCode ? `Enter Funded Prize Room (${roomCode})` : 'Open House Prize Rooms',
+    };
+  }
   if (type === 'ai_test') return { path: '/cbt/ai-create', label: 'Create Test with AI' };
   if (type === 'voice_tutor') return { path: '/voice-tutor', label: 'Open AI Voice Tutor' };
   if (type === 'tutorial') return { path: '/marketplace', label: 'Back to Marketplace' };
@@ -36,9 +46,23 @@ const PaymentSuccess = () => {
   const purchaseType = searchParams.get('type');
   const transactionId = searchParams.get('transaction_id');
   const txRef = searchParams.get('tx_ref');
+  const roomCode = searchParams.get('room_code');
+  const prizeAmount = searchParams.get('amount');
 
   useEffect(() => {
     const fetchAndVerify = async () => {
+      if (purchaseType === 'prize_room') {
+        const numericAmount = Number(prizeAmount || 0);
+        setPaymentDetails({
+          id: txRef || roomCode || 'prize_room',
+          planName: roomCode ? `Open House Prize Room (${roomCode})` : 'Open House Prize Pool',
+          formattedAmount: numericAmount > 0 ? `₦${numericAmount.toLocaleString()}` : 'Funded',
+          expires_at: null,
+        });
+        setLoading(false);
+        return;
+      }
+
       if (purchaseType === 'tutorial') {
         setPaymentDetails({
           id: txRef || searchParams.get('tutorial_id') || 'tutorial',
@@ -97,11 +121,16 @@ const PaymentSuccess = () => {
     };
 
     fetchAndVerify();
-  }, [paymentId, featureType, purchaseType, transactionId, txRef, searchParams]);
+  }, [paymentId, featureType, purchaseType, transactionId, txRef, roomCode, prizeAmount, searchParams]);
 
   const destination = getDestinationForFeature(
-    purchaseType === 'tutorial' ? 'tutorial' : featureType,
-    paymentDetails?.payment_type
+    purchaseType === 'prize_room'
+      ? 'prize_room'
+      : purchaseType === 'tutorial'
+        ? 'tutorial'
+        : featureType,
+    paymentDetails?.payment_type,
+    roomCode
   );
 
   useEffect(() => {
@@ -138,9 +167,11 @@ const PaymentSuccess = () => {
               {verifying ? 'Confirming Payment...' : 'Payment Successful!'}
             </h1>
             <p className="text-muted-foreground">
-              {purchaseType === 'tutorial'
-                ? 'Your tutorial purchase has been confirmed.'
-                : 'Your subscription has been activated successfully.'}
+              {purchaseType === 'prize_room'
+                ? 'Your Open House cash prize pool is now funded and live for players to join!'
+                : purchaseType === 'tutorial'
+                  ? 'Your tutorial purchase has been confirmed.'
+                  : 'Your subscription has been activated successfully.'}
             </p>
           </div>
         </div>

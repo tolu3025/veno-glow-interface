@@ -4,7 +4,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Button } from "@/components/ui/button";
 import { supabase } from "@/integrations/supabase/client";
 import { toast } from "sonner";
-import { Users, FileText, HelpCircle, TrendingUp, Activity, AlertCircle, UserCheck, Clock } from 'lucide-react';
+import { Users, FileText, HelpCircle, TrendingUp, Activity, AlertCircle, UserCheck, Clock, Wallet, Wifi } from 'lucide-react';
 import { Bar, BarChart, ResponsiveContainer, XAxis, YAxis, CartesianGrid, Tooltip } from 'recharts';
 
 const AdminDashboard = () => {
@@ -303,6 +303,14 @@ const AdminDashboard = () => {
             <Button onClick={() => window.location.href = '/admin/user-management'}>
               <Users className="mr-2 h-4 w-4" />
               Manage Users
+            </Button>
+            <Button onClick={() => window.location.href = '/admin/withdrawals'}>
+              <Wallet className="mr-2 h-4 w-4" />
+              Withdrawal Requests
+            </Button>
+            <Button onClick={() => window.location.href = '/admin/data-requests'}>
+              <Wifi className="mr-2 h-4 w-4" />
+              Data Requests
             </Button>
             <Button onClick={() => window.location.href = '/admin/assign-admin'}>
               <TrendingUp className="mr-2 h-4 w-4" />

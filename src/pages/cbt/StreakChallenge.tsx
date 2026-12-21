@@ -1,6 +1,6 @@
 import React, { useState, useCallback, useEffect } from 'react';
 import { motion } from 'framer-motion';
-import { Flame, Trophy, Zap, ArrowLeft, Link, Coins, Gamepad2, Swords } from 'lucide-react';
+import { Flame, Trophy, Zap, ArrowLeft, Link, Coins, Gamepad2, Swords, Banknote } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -13,6 +13,7 @@ import { ChallengeSetupModal } from '@/components/challenge/ChallengeSetupModal'
 import { CreateChallengeLinkModal } from '@/components/challenge/CreateChallengeLinkModal';
 import { CreateRoomModal } from '@/components/challenge/CreateRoomModal';
 import { OpenRoomsList } from '@/components/challenge/OpenRoomsList';
+import { OpenHousePrizeHub } from '@/components/challenge/OpenHousePrizeHub';
 import { IncomingChallengePopup } from '@/components/challenge/IncomingChallengePopup';
 import { BattleArena } from '@/components/challenge/BattleArena';
 import { ChallengeResults } from '@/components/challenge/ChallengeResults';
@@ -33,6 +34,7 @@ const StreakChallenge = () => {
   const [showSetupModal, setShowSetupModal] = useState(false);
   const [showLinkModal, setShowLinkModal] = useState(false);
   const [showCreateRoomModal, setShowCreateRoomModal] = useState(false);
+  const [createRoomWithPrize, setCreateRoomWithPrize] = useState(false);
   const [selectedOpponent, setSelectedOpponent] = useState<{ id: string; username: string } | null>(null);
   const [userStats, setUserStats] = useState({ currentStreak: 0, highestStreak: 0, totalWins: 0 });
   const [battleResult, setBattleResult] = useState<any>(null);
@@ -243,7 +245,11 @@ const StreakChallenge = () => {
 
       <CreateRoomModal
         isOpen={showCreateRoomModal}
-        onClose={() => setShowCreateRoomModal(false)}
+        onClose={() => {
+          setShowCreateRoomModal(false);
+          setCreateRoomWithPrize(false);
+        }}
+        defaultEnablePrize={createRoomWithPrize}
       />
 
       <div className="container max-w-4xl mx-auto px-4 py-8">
@@ -292,19 +298,31 @@ const StreakChallenge = () => {
         </div>
 
         <Tabs defaultValue="open-rooms" className="space-y-6">
-          <TabsList className="grid w-full grid-cols-2">
-            <TabsTrigger value="open-rooms" className="flex items-center gap-2">
-              <Gamepad2 className="w-4 h-4" />
-              Open Game Rooms
+          <TabsList className="grid w-full grid-cols-3 h-auto p-1">
+            <TabsTrigger value="open-rooms" className="flex items-center gap-1.5 py-2 text-xs sm:text-sm">
+              <Gamepad2 className="w-4 h-4 shrink-0" />
+              <span>Open Rooms</span>
             </TabsTrigger>
-            <TabsTrigger value="duels" className="flex items-center gap-2">
-              <Swords className="w-4 h-4" />
-              1v1 Duels ({onlineUsers.length})
+            <TabsTrigger
+              value="prize-house"
+              className="flex items-center gap-1.5 py-2 text-xs sm:text-sm data-[state=active]:bg-amber-500/15 data-[state=active]:text-amber-600 dark:data-[state=active]:text-amber-400"
+            >
+              <Banknote className="w-4 h-4 shrink-0" />
+              <span>Cash Prizes</span>
+            </TabsTrigger>
+            <TabsTrigger value="duels" className="flex items-center gap-1.5 py-2 text-xs sm:text-sm">
+              <Swords className="w-4 h-4 shrink-0" />
+              <span>1v1 ({onlineUsers.length})</span>
             </TabsTrigger>
           </TabsList>
 
           <TabsContent value="open-rooms" className="space-y-6">
-            <OpenRoomsList onCreateRoomClick={() => setShowCreateRoomModal(true)} />
+            <OpenRoomsList
+              onCreateRoomClick={() => {
+                setCreateRoomWithPrize(false);
+                setShowCreateRoomModal(true);
+              }}
+            />
 
             <div className="grid sm:grid-cols-2 gap-3">
               <Button className="w-full" variant="outline" onClick={() => navigate('/cbt/streak-leaderboard')}>
@@ -316,6 +334,15 @@ const StreakChallenge = () => {
             </div>
           </TabsContent>
 
+          <TabsContent value="prize-house" className="space-y-6">
+            <OpenHousePrizeHub
+              onHostPrizeRoomClick={() => {
+                setCreateRoomWithPrize(true);
+                setShowCreateRoomModal(true);
+              }}
+            />
+          </TabsContent>
+
           <TabsContent value="duels" className="space-y-6">
             <div className="grid md:grid-cols-2 gap-6">
               <OnlineUsersList users={onlineUsers} isConnected={isConnected} onChallengeUser={handleChallengeUser} />
@@ -325,8 +352,15 @@ const StreakChallenge = () => {
                   <Button className="w-full bg-veno-primary hover:bg-veno-primary/90" onClick={() => setShowLinkModal(true)}>
                     <Link className="w-4 h-4 mr-2" /> Create 1v1 Challenge Link
                   </Button>
-                  <Button className="w-full" variant="outline" onClick={() => setShowCreateRoomModal(true)}>
-                    <Gamepad2 className="w-4 h-4 mr-2" /> Host Multiplayer Room Instead
+                  <Button
+                    className="w-full"
+                    variant="outline"
+                    onClick={() => {
+                      setCreateRoomWithPrize(true);
+                      setShowCreateRoomModal(true);
+                    }}
+                  >
+                    <Banknote className="w-4 h-4 mr-2 text-amber-500" /> Host Cash Prize Room
                   </Button>
                   <Button className="w-full" variant="outline" onClick={() => navigate('/cbt/streak-leaderboard')}>
                     <Trophy className="w-4 h-4 mr-2" /> View Leaderboard

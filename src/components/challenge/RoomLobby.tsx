@@ -15,6 +15,9 @@ import {
   LogOut,
   Trash2,
   Sparkles,
+  Banknote,
+  ShieldCheck,
+  AlertTriangle,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -22,7 +25,15 @@ import { Badge } from '@/components/ui/badge';
 import { Avatar, AvatarFallback } from '@/components/ui/avatar';
 import { toast } from '@/hooks/use-toast';
 import { getPublicOrigin, shareLink } from '@/utils/publicUrl';
-import { ChallengeRoom, RoomParticipant, formatDurationLabel } from '@/types/challengeRoom';
+import {
+  ChallengeRoom,
+  RoomParticipant,
+  calculatePrizeBreakdown,
+  formatDurationLabel,
+  formatNaira,
+  ordinalRank,
+} from '@/types/challengeRoom';
+import { PrizeRoomService } from '@/services/prizeRoomService';
 
 interface RoomLobbyProps {
   room: ChallengeRoom;
@@ -46,9 +57,32 @@ export const RoomLobby: React.FC<RoomLobbyProps> = ({
   onCancelRoom,
 }) => {
   const [copiedCode, setCopiedCode] = useState(false);
+  const [isDepositing, setIsDepositing] = useState(false);
 
   const roomUrl = `${getPublicOrigin()}/cbt/room/${room.room_code}`;
   const questionCount = Array.isArray(room.questions) ? room.questions.length : 0;
+  const hasPrize = Boolean(room.has_prize_pool && Number(room.prize_pool_ngn || 0) > 0);
+  const isPrizePending = hasPrize && room.prize_status === 'pending_deposit';
+  const isPrizeFunded = hasPrize && room.prize_status === 'funded';
+  const prizeBreakdown = calculatePrizeBreakdown(
+    Number(room.prize_pool_ngn || 0),
+    room.prize_splits
+  );
+
+  const handleCompleteDeposit = async () => {
+    setIsDepositing(true);
+    try {
+      await PrizeRoomService.initiatePrizeDeposit(room.id);
+    } catch (err: any) {
+      toast({
+        title: 'Deposit Error',
+        description: err?.message || 'Could not launch Flutterwave checkout.',
+        variant: 'destructive',
+      });
+    } finally {
+      setIsDepositing(false);
+    }
+  };
 
   const handleCopyCode = async () => {
     try {
@@ -154,6 +188,69 @@ export const RoomLobby: React.FC<RoomLobbyProps> = ({
         </CardContent>
       </Card>
 
+      {/* Open House Cash Prize Pool Status Banner */}
+      {hasPrize && (
+        <Card
+          className={`p-5 border-2 ${
+            isPrizeFunded
+              ? 'border-amber-500/60 bg-gradient-to-r from-amber-500/15 via-emerald-500/10 to-background'
+              : 'border-amber-500/50 bg-amber-500/10'
+          }`}
+        >
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div className="space-y-1.5">
+              <div className="flex items-center gap-2 font-extrabold text-lg">
+                {isPrizeFunded ? (
+                  <ShieldCheck className="w-5 h-5 text-emerald-500 shrink-0" />
+                ) : (
+                  <AlertTriangle className="w-5 h-5 text-amber-500 shrink-0" />
+                )}
+                <span>
+                  {formatNaira(Number(room.prize_pool_ngn || 0))} Open House Cash Prize
+                </span>
+                <Badge
+                  className={
+                    isPrizeFunded
+                      ? 'bg-emerald-600 text-white'
+                      : 'bg-amber-500 text-white'
+                  }
+                >
+                  {isPrizeFunded ? 'Escrow Funded' : 'Deposit Required'}
+                </Badge>
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                {prizeBreakdown.map((tier) => (
+                  <span
+                    key={tier.rank}
+                    className="text-xs px-2.5 py-0.5 rounded-md bg-background/90 border border-amber-500/30 font-semibold"
+                  >
+                    {ordinalRank(tier.rank)}: {formatNaira(tier.amountNgn)} ({tier.percent}%)
+                  </span>
+                ))}
+              </div>
+              <p className="text-xs text-muted-foreground">
+                Minimum {room.prize_min_players || 2} players required for prize distribution. Winners can request instant bank withdrawals right after the match!
+              </p>
+            </div>
+
+            {isPrizePending && isHost && (
+              <Button
+                onClick={handleCompleteDeposit}
+                disabled={isDepositing}
+                className="bg-gradient-to-r from-amber-500 to-emerald-600 hover:from-amber-600 hover:to-emerald-700 text-white font-bold shrink-0"
+              >
+                {isDepositing ? (
+                  <Loader2 className="w-4 h-4 mr-2 animate-spin" />
+                ) : (
+                  <Banknote className="w-4 h-4 mr-2" />
+                )}
+                Deposit {formatNaira(Number(room.prize_pool_ngn || 0))} Now
+              </Button>
+            )}
+          </div>
+        </Card>
+      )}
+
       {/* Live Players Roster */}
       <Card className="veno-card">
         <CardHeader className="pb-3">
@@ -241,13 +338,18 @@ export const RoomLobby: React.FC<RoomLobbyProps> = ({
           <Button
             size="lg"
             onClick={onStartGame}
-            disabled={isStarting}
+            disabled={isStarting || isPrizePending}
             className="flex-1 bg-gradient-to-r from-veno-primary to-emerald-600 hover:from-veno-primary/90 hover:to-emerald-600/90 text-white font-bold text-base h-12"
           >
             {isStarting ? (
               <>
                 <Loader2 className="w-5 h-5 mr-2 animate-spin" />
                 Launching Arena...
+              </>
+            ) : isPrizePending ? (
+              <>
+                <Banknote className="w-5 h-5 mr-2" />
+                Complete Prize Deposit to Start
               </>
             ) : (
               <>
