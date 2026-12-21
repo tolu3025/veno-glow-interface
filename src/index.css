@@ -180,6 +180,10 @@
     main button {
       max-width: 100%;
     }
+
+    main button.h-auto {
+      white-space: normal !important;
+    }
   }
 }
 

@@ -89,15 +89,15 @@ const CBTIndex = () => {
             <Button
               onClick={() => navigate('/cbt/create')}
               variant="outline"
-              className="w-full justify-start h-auto p-4 border hover:scale-[1.01] transition-all"
+              className="w-full justify-start h-auto p-4 border whitespace-normal hover:scale-[1.01] transition-all"
             >
-              <div className="flex items-center gap-3 w-full">
-                <div className="p-2 bg-purple-100 dark:bg-purple-900/30 rounded-lg">
+              <div className="flex items-center gap-3 w-full min-w-0">
+                <div className="p-2 bg-purple-100 dark:bg-purple-900/30 rounded-lg shrink-0">
                   <PlusCircle size={18} className="text-purple-600 dark:text-purple-400" />
                 </div>
-                <div className="text-left">
-                  <p className="font-medium text-sm">Create Custom Test</p>
-                  <p className="text-xs text-muted-foreground">Build your own test manually or with AI</p>
+                <div className="text-left min-w-0 flex-1">
+                  <p className="font-medium text-sm leading-snug">Create Custom Test</p>
+                  <p className="text-xs text-muted-foreground leading-snug mt-0.5 break-words">Build your own test manually or with AI</p>
                 </div>
               </div>
             </Button>
@@ -105,15 +105,15 @@ const CBTIndex = () => {
             <Button
               onClick={() => navigate('/cbt/course-material-test')}
               variant="outline"
-              className="w-full justify-start h-auto p-4 border hover:scale-[1.01] transition-all"
+              className="w-full justify-start h-auto p-4 border whitespace-normal hover:scale-[1.01] transition-all"
             >
-              <div className="flex items-center gap-3 w-full">
-                <div className="p-2 bg-cyan-100 dark:bg-cyan-900/30 rounded-lg">
+              <div className="flex items-center gap-3 w-full min-w-0">
+                <div className="p-2 bg-cyan-100 dark:bg-cyan-900/30 rounded-lg shrink-0">
                   <FileUp size={18} className="text-cyan-600 dark:text-cyan-400" />
                 </div>
-                <div className="text-left">
-                  <p className="font-medium text-sm">Course Material Test</p>
-                  <p className="text-xs text-muted-foreground">Upload material and generate tests with AI</p>
+                <div className="text-left min-w-0 flex-1">
+                  <p className="font-medium text-sm leading-snug">Course Material Test</p>
+                  <p className="text-xs text-muted-foreground leading-snug mt-0.5 break-words">Upload material and generate tests with AI</p>
                 </div>
               </div>
             </Button>
@@ -121,15 +121,15 @@ const CBTIndex = () => {
             <Button
               onClick={() => navigate('/cbt/offline-courses')}
               variant="outline"
-              className="w-full justify-start h-auto p-4 border hover:scale-[1.01] transition-all"
+              className="w-full justify-start h-auto p-4 border whitespace-normal hover:scale-[1.01] transition-all"
             >
-              <div className="flex items-center gap-3 w-full">
-                <div className="p-2 bg-teal-100 dark:bg-teal-900/30 rounded-lg">
+              <div className="flex items-center gap-3 w-full min-w-0">
+                <div className="p-2 bg-teal-100 dark:bg-teal-900/30 rounded-lg shrink-0">
                   <GraduationCap size={18} className="text-teal-600 dark:text-teal-400" />
                 </div>
-                <div className="text-left">
-                  <p className="font-medium text-sm">Offline Courses &amp; Tests</p>
-                  <p className="text-xs text-muted-foreground">Study course reps&apos; materials &amp; take timed CBT tests offline</p>
+                <div className="text-left min-w-0 flex-1">
+                  <p className="font-medium text-sm leading-snug">Offline Courses &amp; Tests</p>
+                  <p className="text-xs text-muted-foreground leading-snug mt-0.5 break-words">Study course reps&apos; materials &amp; take timed CBT tests offline</p>
                 </div>
               </div>
             </Button>
@@ -137,15 +137,15 @@ const CBTIndex = () => {
             <Button
               onClick={() => navigate('/cbt/library')}
               variant="outline"
-              className="w-full justify-start h-auto p-4 border hover:scale-[1.01] transition-all"
+              className="w-full justify-start h-auto p-4 border whitespace-normal hover:scale-[1.01] transition-all"
             >
-              <div className="flex items-center gap-3 w-full">
-                <div className="p-2 bg-emerald-100 dark:bg-emerald-900/30 rounded-lg">
+              <div className="flex items-center gap-3 w-full min-w-0">
+                <div className="p-2 bg-emerald-100 dark:bg-emerald-900/30 rounded-lg shrink-0">
                   <Library size={18} className="text-emerald-600 dark:text-emerald-400" />
                 </div>
-                <div className="text-left">
-                  <p className="font-medium text-sm">Offline Course Library</p>
-                  <p className="text-xs text-muted-foreground">Sync courses and past questions for offline reading</p>
+                <div className="text-left min-w-0 flex-1">
+                  <p className="font-medium text-sm leading-snug">Offline Course Library</p>
+                  <p className="text-xs text-muted-foreground leading-snug mt-0.5 break-words">Sync courses and past questions for offline reading</p>
                 </div>
               </div>
             </Button>
@@ -153,15 +153,15 @@ const CBTIndex = () => {
             <Button
               onClick={() => navigate('/cbt/data-rewards')}
               variant="outline"
-              className="w-full justify-start h-auto p-4 border hover:scale-[1.01] transition-all"
+              className="w-full justify-start h-auto p-4 border whitespace-normal hover:scale-[1.01] transition-all"
             >
-              <div className="flex items-center gap-3 w-full">
-                <div className="p-2 bg-emerald-100 dark:bg-emerald-900/30 rounded-lg">
+              <div className="flex items-center gap-3 w-full min-w-0">
+                <div className="p-2 bg-emerald-100 dark:bg-emerald-900/30 rounded-lg shrink-0">
                   <Wifi size={18} className="text-emerald-600 dark:text-emerald-400" />
                 </div>
-                <div className="text-left">
-                  <p className="font-medium text-sm">Claim Network Data (500 MB / hr)</p>
-                  <p className="text-xs text-muted-foreground">Check collated offline study hours &amp; claim mobile data</p>
+                <div className="text-left min-w-0 flex-1">
+                  <p className="font-medium text-sm leading-snug">Claim Network Data (500 MB / hr)</p>
+                  <p className="text-xs text-muted-foreground leading-snug mt-0.5 break-words">Check collated offline study hours &amp; claim mobile data</p>
                 </div>
               </div>
             </Button>
