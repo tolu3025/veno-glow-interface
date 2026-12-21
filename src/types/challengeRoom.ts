@@ -106,16 +106,48 @@ export interface PrizeWithdrawalRequest {
   user_name: string | null;
   amount_ngn: number;
   bank_name: string;
+  bank_code?: string | null;
   account_number: string;
   account_name: string;
   allocation_ids: string[];
   status: 'pending' | 'processing' | 'paid' | 'rejected';
   payout_reference: string | null;
+  flw_transfer_id?: string | null;
+  auto_payout_error?: string | null;
   admin_note: string | null;
   processed_by: string | null;
   created_at: string;
   processed_at: string | null;
 }
+
+export interface NigerianBankOption {
+  code: string;
+  name: string;
+}
+
+export const FALLBACK_NIGERIAN_BANKS: NigerianBankOption[] = [
+  { code: '999992', name: 'OPay Digital Services (OPay)' },
+  { code: '999991', name: 'PalmPay' },
+  { code: '50211', name: 'Kuda Bank' },
+  { code: '50515', name: 'Moniepoint MFB' },
+  { code: '058', name: 'GTBank (Guaranty Trust Bank)' },
+  { code: '044', name: 'Access Bank' },
+  { code: '057', name: 'Zenith Bank' },
+  { code: '011', name: 'First Bank of Nigeria' },
+  { code: '033', name: 'UBA (United Bank for Africa)' },
+  { code: '070', name: 'Fidelity Bank' },
+  { code: '214', name: 'FCMB (First City Monument Bank)' },
+  { code: '035', name: 'Wema Bank / ALAT' },
+  { code: '232', name: 'Sterling Bank' },
+  { code: '221', name: 'Stanbic IBTC Bank' },
+  { code: '032', name: 'Union Bank of Nigeria' },
+  { code: '076', name: 'Polaris Bank' },
+  { code: '050', name: 'Ecobank Nigeria' },
+  { code: '082', name: 'Keystone Bank' },
+  { code: '101', name: 'Providus Bank' },
+  { code: '215', name: 'Unity Bank' },
+  { code: '301', name: 'Jaiz Bank' },
+];
 
 export const NIGERIAN_BANKS = [
   'OPay',

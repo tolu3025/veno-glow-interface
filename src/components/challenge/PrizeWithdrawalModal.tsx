@@ -20,7 +20,11 @@ import {
 import { FaIcon } from '@/components/ui/fa-icon';
 import { useAuth } from '@/providers/AuthProvider';
 import { PrizeRoomService } from '@/services/prizeRoomService';
-import { NIGERIAN_BANKS, formatNaira } from '@/types/challengeRoom';
+import {
+  FALLBACK_NIGERIAN_BANKS,
+  NigerianBankOption,
+  formatNaira,
+} from '@/types/challengeRoom';
 import { toast } from '@/hooks/use-toast';
 
 interface PrizeWithdrawalModalProps {
@@ -38,32 +42,79 @@ export const PrizeWithdrawalModal: React.FC<PrizeWithdrawalModalProps> = ({
 }) => {
   const { user } = useAuth();
 
+  const [banks, setBanks] = useState<NigerianBankOption[]>(FALLBACK_NIGERIAN_BANKS);
+  const [bankSearch, setBankSearch] = useState('');
+  const [selectedBankCode, setSelectedBankCode] = useState('999992'); // OPay default
   const [amountInput, setAmountInput] = useState(String(claimableNgn || 0));
-  const [bankName, setBankName] = useState('OPay');
-  const [customBank, setCustomBank] = useState('');
   const [accountNumber, setAccountNumber] = useState('');
   const [accountName, setAccountName] = useState('');
+  const [isVerifyingAccount, setIsVerifyingAccount] = useState(false);
+  const [accountVerified, setAccountVerified] = useState(false);
+  const [verifyMessage, setVerifyMessage] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   useEffect(() => {
     if (isOpen) {
       setAmountInput(claimableNgn > 0 ? String(claimableNgn) : '');
+      PrizeRoomService.getNigerianBanks().then((liveBanks) => {
+        if (liveBanks.length > 0) {
+          setBanks(liveBanks);
+        }
+      });
     }
   }, [isOpen, claimableNgn]);
 
-  const requestedAmount = Math.floor(parseInt(amountInput.replace(/\D/g, ''), 10) || 0);
-  const resolvedBank = bankName === 'Other Nigerian Bank' ? customBank.trim() : bankName;
   const digitsOnly = accountNumber.replace(/\D/g, '');
+  const selectedBank = banks.find((b) => b.code === selectedBankCode) || banks[0];
+
+  // Auto-resolve Nigerian bank account name when 10-digit account number is entered
+  useEffect(() => {
+    if (!isOpen || digitsOnly.length !== 10 || !selectedBankCode) {
+      setAccountVerified(false);
+      setVerifyMessage(null);
+      return;
+    }
+
+    let cancelled = false;
+    setIsVerifyingAccount(true);
+    setVerifyMessage(null);
+
+    const timer = setTimeout(async () => {
+      const res = await PrizeRoomService.resolveBankAccount(selectedBankCode, digitsOnly);
+      if (cancelled) return;
+      setIsVerifyingAccount(false);
+
+      if (res.success && res.accountName) {
+        setAccountName(res.accountName);
+        setAccountVerified(true);
+        setVerifyMessage('Account name verified');
+      } else {
+        setAccountVerified(false);
+        setVerifyMessage('Enter account holder name manually to proceed');
+      }
+    }, 350);
+
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [isOpen, selectedBankCode, digitsOnly]);
+
+  const filteredBanks = bankSearch.trim()
+    ? banks.filter((b) => b.name.toLowerCase().includes(bankSearch.trim().toLowerCase()))
+    : banks;
+
+  const requestedAmount = Math.floor(parseInt(amountInput.replace(/\D/g, ''), 10) || 0);
   const isValid =
     requestedAmount >= 100 &&
     requestedAmount <= claimableNgn &&
-    resolvedBank.length >= 2 &&
+    Boolean(selectedBank?.code) &&
     digitsOnly.length === 10 &&
     accountName.trim().length >= 3;
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!isValid || !user) return;
+    if (!isValid || !user || !selectedBank) return;
 
     setIsSubmitting(true);
     try {
@@ -73,9 +124,10 @@ export const PrizeWithdrawalModal: React.FC<PrizeWithdrawalModalProps> = ({
         user.email?.split('@')[0] ||
         'Student';
 
-      await PrizeRoomService.requestWithdrawal({
+      const result = await PrizeRoomService.requestWithdrawal({
         amountNgn: requestedAmount,
-        bankName: resolvedBank,
+        bankCode: selectedBank.code,
+        bankName: selectedBank.name,
         accountNumber: digitsOnly,
         accountName: accountName.trim(),
         userEmail: user.email,
@@ -83,18 +135,25 @@ export const PrizeWithdrawalModal: React.FC<PrizeWithdrawalModalProps> = ({
       });
 
       toast({
-        title: 'Withdrawal Request Submitted!',
-        description: `${formatNaira(requestedAmount)} to ${resolvedBank} (${digitsOnly}). Your withdrawal will land within 10 mins to 1 hr.`,
+        title:
+          result.autoStatus === 'paid'
+            ? 'Withdrawal Paid Automatically!'
+            : 'Automatic Withdrawal Dispatched!',
+        description:
+          result.autoStatus === 'paid'
+            ? `${formatNaira(requestedAmount)} has been sent to ${accountName.trim()} (${selectedBank.name}).`
+            : `${formatNaira(requestedAmount)} to ${selectedBank.name} (${digitsOnly}). Your withdrawal will land between 10 mins and 1 hr.`,
       });
 
       setAccountNumber('');
       setAccountName('');
+      setAccountVerified(false);
       onSuccess?.();
       onClose();
     } catch (err: any) {
       toast({
         title: 'Withdrawal Failed',
-        description: err?.message || 'Could not submit withdrawal request.',
+        description: err?.message || 'Could not process withdrawal.',
         variant: 'destructive',
       });
     } finally {
@@ -108,10 +167,10 @@ export const PrizeWithdrawalModal: React.FC<PrizeWithdrawalModalProps> = ({
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2 text-lg">
             <FaIcon icon="fa-wallet" className="text-emerald-500" />
-            <span>Withdraw from Student Wallet</span>
+            <span>Automatic Bank Withdrawal</span>
           </DialogTitle>
           <DialogDescription>
-            Enter your Nigerian bank details to withdraw funds from your Veno Cash Wallet.
+            Transfers are dispatched automatically to your Nigerian bank account via Flutterwave.
           </DialogDescription>
         </DialogHeader>
 
@@ -120,9 +179,10 @@ export const PrizeWithdrawalModal: React.FC<PrizeWithdrawalModalProps> = ({
           <div className="p-3 rounded-xl bg-amber-500/15 border border-amber-500/40 text-xs text-amber-800 dark:text-amber-200 flex items-start gap-2.5">
             <FaIcon icon="fa-clock" className="text-amber-600 dark:text-amber-400 shrink-0 mt-0.5 text-sm" />
             <div>
-              <p className="font-bold">Withdrawal Notice</p>
+              <p className="font-bold">Automatic Payout Notice</p>
               <p className="mt-0.5">
-                Your bank transfer will land between <strong>10 minutes and 1 hour</strong> after submitting your request.
+                Withdrawals are sent automatically and will land in your bank account between{' '}
+                <strong>10 minutes and 1 hour</strong>.
               </p>
             </div>
           </div>
@@ -135,7 +195,7 @@ export const PrizeWithdrawalModal: React.FC<PrizeWithdrawalModalProps> = ({
                 {formatNaira(claimableNgn)}
               </p>
             </div>
-            <FaIcon icon="fa-circle-check" className="text-2xl text-emerald-500 shrink-0" />
+            <FaIcon icon="fa-bolt" className="text-2xl text-emerald-500 shrink-0" />
           </div>
 
           {claimableNgn < 100 && (
@@ -180,38 +240,31 @@ export const PrizeWithdrawalModal: React.FC<PrizeWithdrawalModalProps> = ({
             )}
           </div>
 
-          {/* Bank Name */}
+          {/* Bank Selector with Search */}
           <div className="space-y-1.5">
             <Label htmlFor="withdraw-bank" className="flex items-center gap-1.5">
               <FaIcon icon="fa-building-columns" className="text-muted-foreground text-xs" />
               Bank / Fintech
             </Label>
-            <Select value={bankName} onValueChange={setBankName}>
+            <Input
+              value={bankSearch}
+              onChange={(e) => setBankSearch(e.target.value)}
+              placeholder="Filter bank name (e.g., OPay, GTBank, Kuda)..."
+              className="h-8 text-xs"
+            />
+            <Select value={selectedBankCode} onValueChange={setSelectedBankCode}>
               <SelectTrigger id="withdraw-bank">
                 <SelectValue placeholder="Select your bank" />
               </SelectTrigger>
               <SelectContent className="max-h-60">
-                {NIGERIAN_BANKS.map((bank) => (
-                  <SelectItem key={bank} value={bank}>
-                    {bank}
+                {filteredBanks.map((bank) => (
+                  <SelectItem key={bank.code} value={bank.code}>
+                    {bank.name}
                   </SelectItem>
                 ))}
               </SelectContent>
             </Select>
           </div>
-
-          {bankName === 'Other Nigerian Bank' && (
-            <div className="space-y-1.5">
-              <Label htmlFor="withdraw-custom-bank">Enter Bank Name</Label>
-              <Input
-                id="withdraw-custom-bank"
-                value={customBank}
-                onChange={(e) => setCustomBank(e.target.value)}
-                placeholder="e.g., FairMoney MFB"
-                required
-              />
-            </div>
-          )}
 
           {/* Account Number */}
           <div className="space-y-1.5">
@@ -228,16 +281,36 @@ export const PrizeWithdrawalModal: React.FC<PrizeWithdrawalModalProps> = ({
             />
           </div>
 
-          {/* Account Name */}
+          {/* Account Name (Auto-Verified) */}
           <div className="space-y-1.5">
-            <Label htmlFor="withdraw-acc-name">Account Holder Name</Label>
+            <div className="flex items-center justify-between">
+              <Label htmlFor="withdraw-acc-name">Account Holder Name</Label>
+              {isVerifyingAccount && (
+                <span className="text-[11px] text-veno-primary flex items-center gap-1">
+                  <FaIcon icon="fa-spinner" className="fa-spin text-[10px]" />
+                  Verifying...
+                </span>
+              )}
+              {!isVerifyingAccount && accountVerified && (
+                <span className="text-[11px] text-emerald-600 dark:text-emerald-400 font-semibold flex items-center gap-1">
+                  <FaIcon icon="fa-circle-check" className="text-[10px]" />
+                  Verified
+                </span>
+              )}
+            </div>
             <Input
               id="withdraw-acc-name"
               value={accountName}
-              onChange={(e) => setAccountName(e.target.value)}
-              placeholder="e.g., Adewale Chinedu Musa"
+              onChange={(e) => {
+                setAccountName(e.target.value);
+                setAccountVerified(false);
+              }}
+              placeholder="Auto-fills on 10-digit account number"
               required
             />
+            {verifyMessage && !accountVerified && (
+              <p className="text-[11px] text-muted-foreground">{verifyMessage}</p>
+            )}
           </div>
 
           <DialogFooter className="gap-2 sm:gap-0 pt-2">
@@ -246,18 +319,18 @@ export const PrizeWithdrawalModal: React.FC<PrizeWithdrawalModalProps> = ({
             </Button>
             <Button
               type="submit"
-              disabled={!isValid || isSubmitting}
+              disabled={!isValid || isSubmitting || isVerifyingAccount}
               className="bg-emerald-600 hover:bg-emerald-700 text-white"
             >
               {isSubmitting ? (
                 <>
                   <FaIcon icon="fa-spinner" className="mr-2 fa-spin text-xs" />
-                  Submitting...
+                  Sending Transfer...
                 </>
               ) : (
                 <>
-                  <FaIcon icon="fa-wallet" className="mr-2 text-xs" />
-                  Withdraw {formatNaira(requestedAmount)}
+                  <FaIcon icon="fa-bolt" className="mr-2 text-xs" />
+                  Withdraw {formatNaira(requestedAmount)} Now
                 </>
               )}
             </Button>

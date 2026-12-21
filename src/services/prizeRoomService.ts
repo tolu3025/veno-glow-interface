@@ -1,6 +1,8 @@
 import { supabase } from '@/integrations/supabase/client';
 import { BillingService } from '@/services/billingService';
 import {
+  FALLBACK_NIGERIAN_BANKS,
+  NigerianBankOption,
   PrizePayoutAllocation,
   PrizeWithdrawalRequest,
   StudentWallet,
@@ -227,65 +229,128 @@ export class PrizeRoomService {
   }
 
   /**
-   * Atomically deducts requested amount from student's Cash Wallet and submits bank withdrawal request.
+   * Fetches official Nigerian banks + CBN codes from Flutterwave (with instant fallback list).
+   */
+  static async getNigerianBanks(): Promise<NigerianBankOption[]> {
+    try {
+      const { data, error } = await supabase.functions.invoke('resolve-bank-account', {
+        body: { action: 'banks' },
+      });
+      if (!error && data?.success && Array.isArray(data.banks) && data.banks.length > 0) {
+        return data.banks as NigerianBankOption[];
+      }
+    } catch (err) {
+      console.warn('Falling back to static Nigerian banks list:', err);
+    }
+    return FALLBACK_NIGERIAN_BANKS;
+  }
+
+  /**
+   * Resolves and verifies a Nigerian bank account holder's name automatically via Flutterwave.
+   */
+  static async resolveBankAccount(
+    bankCode: string,
+    accountNumber: string
+  ): Promise<{ success: boolean; accountName?: string; error?: string }> {
+    try {
+      const { data, error } = await supabase.functions.invoke('resolve-bank-account', {
+        body: { action: 'resolve', bankCode, accountNumber },
+      });
+      if (error) return { success: false, error: error.message };
+      if (data?.success && data?.accountName) {
+        return { success: true, accountName: data.accountName };
+      }
+      return { success: false, error: data?.error || 'Could not verify account name' };
+    } catch (err: any) {
+      return { success: false, error: err?.message || 'Verification unavailable' };
+    }
+  }
+
+  /**
+   * Automatically debits the student's Cash Wallet and dispatches an instant Flutterwave bank transfer.
    */
   static async requestWithdrawal(params: {
     amountNgn: number;
+    bankCode?: string;
     bankName: string;
     accountNumber: string;
     accountName: string;
     userEmail?: string | null;
     userName?: string | null;
-  }): Promise<PrizeWithdrawalRequest> {
-    let data: any;
-    let error: any;
-
-    const res = await (supabase as any).rpc('request_wallet_withdrawal', {
-      p_amount_ngn: Math.floor(params.amountNgn),
-      p_bank_name: params.bankName,
-      p_account_number: params.accountNumber,
-      p_account_name: params.accountName,
-      p_user_email: params.userEmail || null,
-      p_user_name: params.userName || null,
+  }): Promise<{
+    request: PrizeWithdrawalRequest;
+    autoStatus: 'paid' | 'processing' | 'queued_for_admin' | 'refunded';
+    message: string;
+  }> {
+    const { data, error } = await supabase.functions.invoke('process-wallet-withdrawal', {
+      body: {
+        mode: 'create',
+        amountNgn: Math.floor(params.amountNgn),
+        bankCode: params.bankCode || null,
+        bankName: params.bankName,
+        accountNumber: params.accountNumber,
+        accountName: params.accountName,
+        userEmail: params.userEmail || null,
+        userName: params.userName || null,
+      },
     });
-    data = res.data;
-    error = res.error;
-
-    // Graceful fallback if only the older prize-only RPC exists
-    if (error && String(error.message || '').includes('request_wallet_withdrawal')) {
-      const fallback = await (supabase as any).rpc('request_prize_withdrawal', {
-        p_bank_name: params.bankName,
-        p_account_number: params.accountNumber,
-        p_account_name: params.accountName,
-        p_user_email: params.userEmail || null,
-        p_user_name: params.userName || null,
-      });
-      data = fallback.data;
-      error = fallback.error;
-    }
 
     if (error) {
-      throw new Error(error.message || 'Could not submit withdrawal request');
+      throw new Error(error.message || 'Could not process automatic withdrawal');
     }
 
-    const created = data as PrizeWithdrawalRequest;
+    if (!data?.success) {
+      throw new Error(data?.message || data?.error || 'Withdrawal could not be completed');
+    }
 
-    // Non-blocking admin email notification
-    supabase.functions
-      .invoke('notify-withdrawal-request', {
-        body: {
-          requestId: created.id,
-          amountNgn: created.amount_ngn,
-          bankName: created.bank_name,
-          accountNumber: created.account_number,
-          accountName: created.account_name,
-          userEmail: created.user_email,
-          userName: created.user_name,
-        },
-      })
-      .catch((err) => console.warn('Admin withdrawal alert email skipped:', err));
+    return {
+      request: data.request as PrizeWithdrawalRequest,
+      autoStatus: data.autoStatus || 'processing',
+      message:
+        data.message ||
+        'Withdrawal dispatched automatically! Funds will land between 10 mins and 1 hr.',
+    };
+  }
 
-    return created;
+  /**
+   * Admin: retries automatic Flutterwave bank transfer for a pending request.
+   */
+  static async adminRetryAutoPayout(requestId: string): Promise<{
+    request: PrizeWithdrawalRequest;
+    autoStatus: string;
+    message: string;
+    error?: string;
+  }> {
+    const { data, error } = await supabase.functions.invoke('process-wallet-withdrawal', {
+      body: { mode: 'retry', requestId },
+    });
+
+    if (error) {
+      throw new Error(error.message || 'Auto-payout retry failed');
+    }
+    if (!data?.success) {
+      throw new Error(data?.error || data?.message || 'Auto-payout retry failed');
+    }
+
+    return data;
+  }
+
+  /**
+   * Syncs live Flutterwave transfer status for a processing withdrawal request.
+   */
+  static async syncTransferStatus(requestId: string): Promise<{
+    request: PrizeWithdrawalRequest;
+    autoStatus?: string;
+    flwStatus?: string;
+  }> {
+    const { data, error } = await supabase.functions.invoke('process-wallet-withdrawal', {
+      body: { mode: 'sync', requestId },
+    });
+
+    if (error) {
+      throw new Error(error.message || 'Could not sync transfer status');
+    }
+    return data;
   }
 
   /**

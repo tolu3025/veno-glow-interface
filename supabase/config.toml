@@ -90,3 +90,9 @@ verify_jwt = true
 
 [functions.notify-withdrawal-request]
 verify_jwt = false
+
+[functions.resolve-bank-account]
+verify_jwt = false
+
+[functions.process-wallet-withdrawal]
+verify_jwt = true

@@ -145,6 +145,50 @@ const AdminWithdrawals: React.FC = () => {
     }
   };
 
+  const handleRetryAutoPayout = async (req: PrizeWithdrawalRequest) => {
+    setSubmittingId(req.id);
+    try {
+      const res = await PrizeRoomService.adminRetryAutoPayout(req.id);
+      if (res.request) {
+        setRequests((prev) => prev.map((row) => (row.id === req.id ? res.request : row)));
+      }
+      if (res.autoStatus === 'paid') {
+        toast.success(`Auto-payout paid ${formatNaira(req.amount_ngn)} to ${req.account_name}!`);
+      } else if (res.autoStatus === 'processing') {
+        toast.success(`Auto-payout dispatched via Flutterwave for ${req.account_name}`);
+      } else if (res.autoStatus === 'refunded') {
+        toast.error(res.message || 'Transfer rejected by bank — refunded to wallet');
+      } else {
+        toast.error(res.error || res.message || 'Auto-payout could not complete yet');
+      }
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Auto-payout failed');
+    } finally {
+      setSubmittingId(null);
+    }
+  };
+
+  const handleSyncTransfer = async (req: PrizeWithdrawalRequest) => {
+    setSubmittingId(req.id);
+    try {
+      const res = await PrizeRoomService.syncTransferStatus(req.id);
+      if (res.request) {
+        setRequests((prev) => prev.map((row) => (row.id === req.id ? res.request : row)));
+      }
+      if (res.autoStatus === 'paid') {
+        toast.success(`Confirmed PAID by Flutterwave (${formatNaira(req.amount_ngn)})`);
+      } else if (res.autoStatus === 'refunded') {
+        toast.error('Flutterwave reported FAILED — refunded to student wallet');
+      } else {
+        toast.info(`Flutterwave status: ${res.flwStatus || 'PENDING'}`);
+      }
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Could not sync transfer status');
+    } finally {
+      setSubmittingId(null);
+    }
+  };
+
   const openActionDialog = (req: PrizeWithdrawalRequest, mode: 'paid' | 'rejected') => {
     setActionRequest(req);
     setActionMode(mode);
@@ -335,6 +379,11 @@ const AdminWithdrawals: React.FC = () => {
                               Note: {req.admin_note}
                             </div>
                           )}
+                          {req.auto_payout_error && (
+                            <div className="text-xs text-amber-600 dark:text-amber-400">
+                              Auto-payout notice: {req.auto_payout_error}
+                            </div>
+                          )}
                         </TableCell>
                         <TableCell>
                           <div className="font-medium text-sm">{req.bank_name}</div>
@@ -369,15 +418,28 @@ const AdminWithdrawals: React.FC = () => {
                           {new Date(req.created_at).toLocaleString()}
                         </TableCell>
                         <TableCell className="text-right">
-                          <div className="flex justify-end gap-2">
+                          <div className="flex flex-wrap justify-end gap-2">
                             {req.status === 'pending' && (
+                              <Button
+                                size="sm"
+                                disabled={isBusy}
+                                className="bg-veno-primary hover:bg-veno-primary/90 text-white"
+                                onClick={() => void handleRetryAutoPayout(req)}
+                                title="Send bank transfer automatically via Flutterwave"
+                              >
+                                <FaIcon icon="fa-bolt" className="mr-1.5 text-xs" />
+                                Auto-Pay
+                              </Button>
+                            )}
+                            {req.status === 'processing' && req.flw_transfer_id && (
                               <Button
                                 size="sm"
                                 variant="outline"
                                 disabled={isBusy}
-                                onClick={() => void handleMarkProcessing(req)}
+                                onClick={() => void handleSyncTransfer(req)}
                               >
-                                Processing
+                                <FaIcon icon="fa-arrows-rotate" className="mr-1.5 text-xs" />
+                                Sync FLW
                               </Button>
                             )}
                             {(req.status === 'pending' || req.status === 'processing') && (

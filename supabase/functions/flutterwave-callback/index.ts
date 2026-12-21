@@ -128,6 +128,108 @@ serve(async (req) => {
         );
       }
 
+      if (body.event === 'transfer.completed' && body.data) {
+        const webhookSecretHash = Deno.env.get('FLUTTERWAVE_WEBHOOK_HASH')?.trim();
+        const incomingHash = req.headers.get('verif-hash')?.trim();
+        if (webhookSecretHash && incomingHash !== webhookSecretHash) {
+          console.error('Invalid Flutterwave transfer webhook signature');
+          return new Response(
+            JSON.stringify({ success: false, error: 'Invalid webhook signature' }),
+            { status: 401, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+          );
+        }
+
+        const flwSecret = Deno.env.get('FLUTTERWAVE_SECRET_KEY')?.trim();
+        const sbUrl = Deno.env.get('SUPABASE_URL');
+        const sbKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY');
+        if (!flwSecret || !sbUrl || !sbKey) {
+          return new Response(
+            JSON.stringify({ success: false, error: 'Missing server configuration' }),
+            { status: 500, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+          );
+        }
+
+        const transferId = body.data.id ? String(body.data.id) : null;
+        const transferRef = body.data.reference ? String(body.data.reference) : null;
+        const adminSb = createClient(sbUrl, sbKey);
+
+        // Verify live transfer status directly with Flutterwave API to prevent webhook spoofing
+        let verifiedStatus = String(body.data.status || '').toUpperCase();
+        let completeMessage = String(body.data.complete_message || '');
+        if (transferId) {
+          const checkRes = await fetch(
+            `https://api.flutterwave.com/v3/transfers/${encodeURIComponent(transferId)}`,
+            { headers: { Authorization: `Bearer ${flwSecret}` } }
+          );
+          const checkJson = await checkRes.json().catch(() => ({}));
+          if (checkRes.ok && checkJson?.data?.status) {
+            verifiedStatus = String(checkJson.data.status).toUpperCase();
+            completeMessage = String(checkJson.data.complete_message || completeMessage);
+          }
+        }
+
+        // Locate matching withdrawal request
+        let withdrawalRow: any = null;
+        if (transferId) {
+          const { data } = await adminSb
+            .from('prize_withdrawal_requests')
+            .select('id, status')
+            .eq('flw_transfer_id', transferId)
+            .maybeSingle();
+          withdrawalRow = data;
+        }
+        if (!withdrawalRow && transferRef) {
+          const { data } = await adminSb
+            .from('prize_withdrawal_requests')
+            .select('id, status')
+            .eq('payout_reference', transferRef)
+            .maybeSingle();
+          withdrawalRow = data;
+        }
+        if (!withdrawalRow && transferRef?.startsWith('veno_wd_')) {
+          const possibleUuid = transferRef.slice('veno_wd_'.length).split('_')[0];
+          if (possibleUuid && possibleUuid.length >= 32) {
+            const { data } = await adminSb
+              .from('prize_withdrawal_requests')
+              .select('id, status')
+              .eq('id', possibleUuid)
+              .maybeSingle();
+            withdrawalRow = data;
+          }
+        }
+
+        if (withdrawalRow) {
+          if (verifiedStatus === 'SUCCESSFUL') {
+            await adminSb.rpc('settle_wallet_withdrawal', {
+              p_request_id: withdrawalRow.id,
+              p_status: 'paid',
+              p_payout_reference: transferRef,
+              p_flw_transfer_id: transferId,
+              p_admin_note: 'Paid automatically via Flutterwave',
+            });
+          } else if (verifiedStatus === 'FAILED') {
+            await adminSb.rpc('settle_wallet_withdrawal', {
+              p_request_id: withdrawalRow.id,
+              p_status: 'rejected',
+              p_payout_reference: transferRef,
+              p_flw_transfer_id: transferId,
+              p_admin_note: `Bank transfer failed: ${completeMessage || 'Rejected by bank'}`,
+              p_auto_payout_error: completeMessage || 'Rejected by bank',
+            });
+          }
+        }
+
+        return new Response(
+          JSON.stringify({
+            success: true,
+            event: 'transfer.completed',
+            verifiedStatus,
+            matchedRequestId: withdrawalRow?.id || null,
+          }),
+          { headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+        );
+      }
+
       if (body.event === 'charge.completed' && body.data) {
         isWebhook = true;
         const webhookSecretHash = Deno.env.get('FLUTTERWAVE_WEBHOOK_HASH')?.trim();
