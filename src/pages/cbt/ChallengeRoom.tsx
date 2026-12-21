@@ -9,7 +9,9 @@ import { toast } from '@/hooks/use-toast';
 import {
   ChallengeRoom as ChallengeRoomType,
   RoomParticipant,
+  formatNaira,
 } from '@/types/challengeRoom';
+import { PrizeRoomService } from '@/services/prizeRoomService';
 import { RoomLobby } from '@/components/challenge/RoomLobby';
 import { RoomBattleArena } from '@/components/challenge/RoomBattleArena';
 import { RoomLeaderboardResults } from '@/components/challenge/RoomLeaderboardResults';
@@ -250,12 +252,34 @@ const ChallengeRoomPage: React.FC = () => {
 
   const handleCancelRoom = async () => {
     if (!room || !user || room.host_id !== user.id) return;
-    await (supabase as any)
-      .from('challenge_rooms')
-      .update({ status: 'cancelled' })
-      .eq('id', room.id);
-    toast({ title: 'Room closed' });
-    navigate('/cbt/streak-challenge');
+    try {
+      const res = await PrizeRoomService.cancelRoom(room.id);
+      if (res?.refunded_ngn > 0) {
+        toast({
+          title: 'Room Closed & Prize Refunded!',
+          description: `${formatNaira(res.refunded_ngn)} has been returned to your Student Cash Wallet.`,
+        });
+      } else {
+        toast({ title: 'Room closed' });
+      }
+      navigate('/cbt/streak-challenge?tab=prize-house');
+    } catch (err: any) {
+      // Fallback if cancel_challenge_room RPC hasn't been applied yet
+      if (String(err?.message || '').includes('cancel_challenge_room')) {
+        await (supabase as any)
+          .from('challenge_rooms')
+          .update({ status: 'cancelled' })
+          .eq('id', room.id);
+        toast({ title: 'Room closed' });
+        navigate('/cbt/streak-challenge');
+      } else {
+        toast({
+          title: 'Could not cancel room',
+          description: err?.message || 'Please try again.',
+          variant: 'destructive',
+        });
+      }
+    }
   };
 
   const handleForceComplete = async () => {

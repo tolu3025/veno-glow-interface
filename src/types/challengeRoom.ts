@@ -87,6 +87,7 @@ export interface WalletTransaction {
     | 'deposit'
     | 'prize_win'
     | 'prize_room_funding'
+    | 'prize_room_refund'
     | 'withdrawal_request'
     | 'withdrawal_paid'
     | 'withdrawal_refund';

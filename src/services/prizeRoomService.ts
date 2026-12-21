@@ -88,6 +88,34 @@ export class PrizeRoomService {
   }
 
   /**
+   * Cancels a host's room and atomically refunds any funded cash prize back into the host's wallet.
+   */
+  static async cancelRoom(
+    roomId: string
+  ): Promise<{ success: boolean; room_id: string; refunded_ngn: number }> {
+    const { data, error } = await (supabase as any).rpc('cancel_challenge_room', {
+      p_room_id: roomId,
+    });
+
+    if (error) {
+      throw new Error(error.message || 'Could not cancel room');
+    }
+
+    return data as { success: boolean; room_id: string; refunded_ngn: number };
+  }
+
+  /**
+   * Auto-refunds any expired or previously cancelled funded prize rooms owned by the current user.
+   */
+  static async claimExpiredRefunds(): Promise<{ refunded_count: number; refunded_ngn: number }> {
+    const { data, error } = await (supabase as any).rpc('claim_expired_prize_room_refunds');
+    if (error || !data) {
+      return { refunded_count: 0, refunded_ngn: 0 };
+    }
+    return data as { refunded_count: number; refunded_ngn: number };
+  }
+
+  /**
    * Quick helper to fetch the user's current available Naira balance.
    */
   static async getAvailableWalletBalance(userId: string): Promise<number> {

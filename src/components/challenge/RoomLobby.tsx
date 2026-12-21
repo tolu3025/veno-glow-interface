@@ -331,10 +331,10 @@ export const RoomLobby: React.FC<RoomLobbyProps> = ({
             variant="outline"
             onClick={onCancelRoom}
             disabled={isStarting}
-            className="sm:w-44 text-destructive hover:text-destructive"
+            className="sm:w-auto text-destructive hover:text-destructive"
           >
             <FaIcon icon="fa-trash" className="mr-2 text-xs" />
-            Close Room
+            {isPrizeFunded ? `Cancel & Refund ${formatNaira(prizeAmount)}` : 'Close Room'}
           </Button>
           <Button
             size="lg"

@@ -120,6 +120,8 @@ export const OpenHousePrizeHub: React.FC<OpenHousePrizeHubProps> = ({
 
         if (user) {
           try {
+            // Automatically refund any expired or previously cancelled funded prize rooms
+            await PrizeRoomService.claimExpiredRefunds();
             const summary = await PrizeRoomService.getMyPrizeWallet(user.id);
             setWallet(summary);
           } catch (walletErr) {
