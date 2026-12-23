@@ -37,6 +37,11 @@ const STATUS_BADGE_CLASS: Record<PrizeWithdrawalRequest['status'], string> = {
 
 const AdminWithdrawals: React.FC = () => {
   const [requests, setRequests] = useState<PrizeWithdrawalRequest[]>([]);
+  const [flwBalance, setFlwBalance] = useState<{
+    availableBalance: number;
+    ledgerBalance: number;
+    currency: string;
+  } | null>(null);
   const [loading, setLoading] = useState(true);
   const [searchTerm, setSearchTerm] = useState('');
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
@@ -50,8 +55,12 @@ const AdminWithdrawals: React.FC = () => {
   const loadRequests = useCallback(async () => {
     setLoading(true);
     try {
-      const rows = await PrizeRoomService.getAllWithdrawalsForAdmin();
+      const [rows, balance] = await Promise.all([
+        PrizeRoomService.getAllWithdrawalsForAdmin(),
+        PrizeRoomService.getFlutterwaveBalanceForAdmin(),
+      ]);
       setRequests(rows);
+      setFlwBalance(balance);
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Failed to load withdrawal requests');
     } finally {
@@ -243,6 +252,50 @@ const AdminWithdrawals: React.FC = () => {
           Refresh
         </Button>
       </div>
+
+      {/* Live Flutterwave Payout Balance Banner */}
+      {flwBalance && (
+        <Card
+          className={`border-2 ${
+            flwBalance.availableBalance < stats.pendingAmount || flwBalance.availableBalance < 500
+              ? 'border-amber-500/60 bg-amber-500/10'
+              : 'border-emerald-500/40 bg-emerald-500/5'
+          }`}
+        >
+          <CardContent className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="space-y-1">
+              <div className="text-xs font-bold uppercase tracking-wider flex items-center gap-1.5">
+                <FaIcon
+                  icon="fa-building-columns"
+                  className={
+                    flwBalance.availableBalance < stats.pendingAmount
+                      ? 'text-amber-600 dark:text-amber-400'
+                      : 'text-emerald-600 dark:text-emerald-400'
+                  }
+                />
+                <span>Live Flutterwave NGN Payout Wallet</span>
+              </div>
+              <div className="flex flex-wrap items-center gap-4 text-sm">
+                <span>
+                  Available for Auto-Payout:{' '}
+                  <strong className="text-base text-emerald-600 dark:text-emerald-400">
+                    {formatNaira(flwBalance.availableBalance)}
+                  </strong>
+                </span>
+                <span className="text-muted-foreground">
+                  Unsettled Collections (Ledger):{' '}
+                  <strong className="text-foreground">{formatNaira(flwBalance.ledgerBalance)}</strong>
+                </span>
+              </div>
+              {flwBalance.availableBalance < Math.max(500, stats.pendingAmount) && (
+                <p className="text-xs text-amber-800 dark:text-amber-200">
+                  Automatic transfers debit your <strong>Flutterwave Available Balance</strong> (not unsettled Collections). Fund your Flutterwave Available Balance in Flutterwave Dashboard → Balances → Top Up to enable instant payouts.
+                </p>
+              )}
+            </div>
+          </CardContent>
+        </Card>
+      )}
 
       {/* Summary KPI Cards */}
       <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-4">

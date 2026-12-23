@@ -208,14 +208,59 @@ serve(async (req) => {
               p_admin_note: 'Paid automatically via Flutterwave',
             });
           } else if (verifiedStatus === 'FAILED') {
-            await adminSb.rpc('settle_wallet_withdrawal', {
-              p_request_id: withdrawalRow.id,
-              p_status: 'rejected',
-              p_payout_reference: transferRef,
-              p_flw_transfer_id: transferId,
-              p_admin_note: `Bank transfer failed: ${completeMessage || 'Rejected by bank'}`,
-              p_auto_payout_error: completeMessage || 'Rejected by bank',
-            });
+            const failLower = (completeMessage || '').toLowerCase();
+            const isMerchantLowBalance =
+              failLower.includes('insufficient funds') ||
+              failLower.includes('customer wallet') ||
+              failLower.includes('merchant') ||
+              failLower.includes('not enabled');
+
+            if (isMerchantLowBalance) {
+              // Merchant Flutterwave Available Payout Wallet needs funding — keep queued for admin instead of bouncing student!
+              await adminSb.rpc('settle_wallet_withdrawal', {
+                p_request_id: withdrawalRow.id,
+                p_status: 'pending',
+                p_payout_reference: transferRef,
+                p_flw_transfer_id: transferId,
+                p_admin_note: 'Queued for payout — top up Flutterwave Available Balance or pay manually',
+                p_auto_payout_error: completeMessage || 'Insufficient funds in Flutterwave Available Payout Balance',
+              });
+
+              // Alert admin via Brevo email
+              const anonKey = Deno.env.get('SUPABASE_ANON_KEY');
+              if (anonKey) {
+                const { data: fullReq } = await adminSb
+                  .from('prize_withdrawal_requests')
+                  .select('id, amount_ngn, bank_name, account_number, account_name, user_email, user_name')
+                  .eq('id', withdrawalRow.id)
+                  .maybeSingle();
+                if (fullReq) {
+                  await fetch(`${sbUrl}/functions/v1/notify-withdrawal-request`, {
+                    method: 'POST',
+                    headers: { apikey: anonKey, 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                      requestId: fullReq.id,
+                      amountNgn: fullReq.amount_ngn,
+                      bankName: fullReq.bank_name,
+                      accountNumber: fullReq.account_number,
+                      accountName: fullReq.account_name,
+                      userEmail: fullReq.user_email,
+                      userName: `${fullReq.user_name || 'Student'} [FLW Payout Balance Low]`,
+                    }),
+                  }).catch(() => {});
+                }
+              }
+            } else {
+              // Actual bank/account failure — reject & refund student's wallet automatically
+              await adminSb.rpc('settle_wallet_withdrawal', {
+                p_request_id: withdrawalRow.id,
+                p_status: 'rejected',
+                p_payout_reference: transferRef,
+                p_flw_transfer_id: transferId,
+                p_admin_note: `Bank transfer failed: ${completeMessage || 'Rejected by bank'}`,
+                p_auto_payout_error: completeMessage || 'Rejected by bank',
+              });
+            }
           }
         }
 

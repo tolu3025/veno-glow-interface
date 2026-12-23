@@ -44,6 +44,17 @@ function inferBankCode(bankName: string, explicitCode?: string | null): string |
   return null;
 }
 
+function isMerchantFundingError(message: string): boolean {
+  const lower = (message || '').toLowerCase();
+  return (
+    lower.includes('insufficient funds') ||
+    lower.includes('customer wallet') ||
+    lower.includes('not enough') ||
+    lower.includes('not enabled') ||
+    lower.includes('ip whitelist')
+  );
+}
+
 function isInvalidAccountError(message: string): boolean {
   const lower = message.toLowerCase();
   return (
@@ -150,6 +161,22 @@ async function executeFlutterwaveTransfer(params: {
 
     if (flwStatus === 'FAILED') {
       const failMsg = String(flwData.data.complete_message || flwData.message || 'Transfer failed');
+      if (isMerchantFundingError(failMsg)) {
+        const { data: queued } = await adminClient.rpc('settle_wallet_withdrawal', {
+          p_request_id: requestRow.id,
+          p_status: 'pending',
+          p_payout_reference: flwRef,
+          p_flw_transfer_id: flwTransferId,
+          p_admin_note: 'Queued for payout — top up Flutterwave Available Balance or pay manually',
+          p_auto_payout_error: failMsg,
+        });
+        return {
+          autoStatus: 'queued_for_admin' as const,
+          request: queued || requestRow,
+          error: failMsg,
+          message: 'Withdrawal submitted! Your transfer is queued and will land within 10 mins to 1 hr.',
+        };
+      }
       const { data: refunded } = await adminClient.rpc('settle_wallet_withdrawal', {
         p_request_id: requestRow.id,
         p_status: 'rejected',
@@ -263,6 +290,45 @@ serve(async (req) => {
       return Array.isArray(roles) && roles.length > 0;
     };
 
+    // MODE 0: Admin fetches live Flutterwave NGN Available & Ledger Balance
+    if (mode === 'balance') {
+      const isAdmin = await checkIsAdmin();
+      if (!isAdmin) {
+        return new Response(JSON.stringify({ success: false, error: 'Admin access required' }), {
+          status: 403,
+          headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+        });
+      }
+      if (!flutterwaveSecretKey) {
+        return new Response(JSON.stringify({ success: false, error: 'FLUTTERWAVE_SECRET_KEY missing' }), {
+          status: 400,
+          headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+        });
+      }
+
+      const balRes = await fetch('https://api.flutterwave.com/v3/balances/NGN', {
+        headers: { Authorization: `Bearer ${flutterwaveSecretKey}` },
+      });
+      const balData = await balRes.json().catch(() => ({}));
+
+      if (balRes.ok && balData?.status === 'success' && balData?.data) {
+        return new Response(
+          JSON.stringify({
+            success: true,
+            currency: balData.data.currency || 'NGN',
+            availableBalance: Number(balData.data.available_balance || 0),
+            ledgerBalance: Number(balData.data.ledger_balance || 0),
+          }),
+          { headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+        );
+      }
+
+      return new Response(
+        JSON.stringify({ success: false, error: balData?.message || 'Could not fetch Flutterwave balance' }),
+        { status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+      );
+    }
+
     // MODE 1: Sync an existing Flutterwave transfer's live status
     if (mode === 'sync') {
       const requestId = String(body.requestId || '');
@@ -324,6 +390,19 @@ serve(async (req) => {
 
       if (liveStatus === 'FAILED') {
         const reason = String(flwCheckData?.data?.complete_message || 'Transfer failed at bank');
+        if (isMerchantFundingError(reason)) {
+          const { data: queued } = await adminClient.rpc('settle_wallet_withdrawal', {
+            p_request_id: reqRow.id,
+            p_status: 'pending',
+            p_flw_transfer_id: reqRow.flw_transfer_id,
+            p_admin_note: 'Queued for payout — top up Flutterwave Available Balance or pay manually',
+            p_auto_payout_error: reason,
+          });
+          return new Response(
+            JSON.stringify({ success: true, autoStatus: 'queued_for_admin', request: queued || reqRow, error: reason }),
+            { headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+          );
+        }
         const { data: refunded } = await adminClient.rpc('settle_wallet_withdrawal', {
           p_request_id: reqRow.id,
           p_status: 'rejected',

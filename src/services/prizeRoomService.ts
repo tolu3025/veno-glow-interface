@@ -313,6 +313,31 @@ export class PrizeRoomService {
   }
 
   /**
+   * Admin: fetches live Flutterwave NGN Available & Ledger payout balances.
+   */
+  static async getFlutterwaveBalanceForAdmin(): Promise<{
+    availableBalance: number;
+    ledgerBalance: number;
+    currency: string;
+  } | null> {
+    try {
+      const { data, error } = await supabase.functions.invoke('process-wallet-withdrawal', {
+        body: { mode: 'balance' },
+      });
+      if (!error && data?.success) {
+        return {
+          availableBalance: Number(data.availableBalance || 0),
+          ledgerBalance: Number(data.ledgerBalance || 0),
+          currency: data.currency || 'NGN',
+        };
+      }
+    } catch (err) {
+      console.warn('Could not load Flutterwave NGN balance:', err);
+    }
+    return null;
+  }
+
+  /**
    * Admin: retries automatic Flutterwave bank transfer for a pending request.
    */
   static async adminRetryAutoPayout(requestId: string): Promise<{
