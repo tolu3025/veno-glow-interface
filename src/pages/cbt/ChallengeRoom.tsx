@@ -16,6 +16,7 @@ import { RoomLobby } from '@/components/challenge/RoomLobby';
 import { RoomBattleArena } from '@/components/challenge/RoomBattleArena';
 import { RoomLeaderboardResults } from '@/components/challenge/RoomLeaderboardResults';
 import { CreateRoomModal } from '@/components/challenge/CreateRoomModal';
+import { OpenInAppBanner } from '@/components/challenge/OpenInAppBanner';
 
 const ChallengeRoomPage: React.FC = () => {
   const { roomCode } = useParams<{ roomCode: string }>();
@@ -311,9 +312,17 @@ const ChallengeRoomPage: React.FC = () => {
 
   if (authLoading || isLoading) {
     return (
-      <div className="min-h-[70vh] flex flex-col items-center justify-center gap-3">
-        <FaIcon icon="fa-spinner" className="text-3xl fa-spin text-veno-primary" />
-        <p className="text-sm text-muted-foreground">Entering room {normalizedCode}...</p>
+      <div className="min-h-screen bg-background">
+        {normalizedCode && (
+          <OpenInAppBanner
+            appPath={`/cbt/room/${normalizedCode}`}
+            label={`Open Room ${normalizedCode} in the Veno App`}
+          />
+        )}
+        <div className="min-h-[70vh] flex flex-col items-center justify-center gap-3">
+          <FaIcon icon="fa-spinner" className="text-3xl fa-spin text-veno-primary" />
+          <p className="text-sm text-muted-foreground">Entering room {normalizedCode}...</p>
+        </div>
       </div>
     );
   }
@@ -321,26 +330,32 @@ const ChallengeRoomPage: React.FC = () => {
   if (!user) {
     const returnPath = `/cbt/room/${normalizedCode}`;
     return (
-      <div className="min-h-[75vh] flex items-center justify-center p-4">
-        <Card className="max-w-md w-full">
-          <CardContent className="pt-6 text-center space-y-4">
-            <div className="w-16 h-16 mx-auto rounded-full bg-veno-primary/15 flex items-center justify-center">
-              <FaIcon icon="fa-gamepad" className="text-3xl text-veno-primary" />
-            </div>
-            <h2 className="text-xl font-bold">Join Multiplayer Game Room</h2>
-            <p className="text-sm text-muted-foreground">
-              Sign in to enter room{' '}
-              <span className="font-mono font-bold text-foreground">{normalizedCode}</span> and
-              compete live on the leaderboard!
-            </p>
-            <Button
-              className="w-full bg-veno-primary hover:bg-veno-primary/90 text-white"
-              onClick={() => navigate(`/auth?returnTo=${encodeURIComponent(returnPath)}`)}
-            >
-              Sign In to Join Room
-            </Button>
-          </CardContent>
-        </Card>
+      <div className="min-h-screen bg-background">
+        <OpenInAppBanner
+          appPath={returnPath}
+          label={`Open Room ${normalizedCode} in the Veno App`}
+        />
+        <div className="min-h-[75vh] flex items-center justify-center p-4">
+          <Card className="max-w-md w-full">
+            <CardContent className="pt-6 text-center space-y-4">
+              <div className="w-16 h-16 mx-auto rounded-full bg-veno-primary/15 flex items-center justify-center">
+                <FaIcon icon="fa-gamepad" className="text-3xl text-veno-primary" />
+              </div>
+              <h2 className="text-xl font-bold">Join Multiplayer Game Room</h2>
+              <p className="text-sm text-muted-foreground">
+                Sign in to enter room{' '}
+                <span className="font-mono font-bold text-foreground">{normalizedCode}</span> and
+                compete live on the leaderboard!
+              </p>
+              <Button
+                className="w-full bg-veno-primary hover:bg-veno-primary/90 text-white"
+                onClick={() => navigate(`/auth?returnTo=${encodeURIComponent(returnPath)}`)}
+              >
+                Sign In to Join Room
+              </Button>
+            </CardContent>
+          </Card>
+        </div>
       </div>
     );
   }
@@ -374,6 +389,14 @@ const ChallengeRoomPage: React.FC = () => {
 
   return (
     <div className="min-h-screen bg-background">
+      {/* Offer Android mobile browser visitors instant handoff back into the Veno app */}
+      {(room.status === 'waiting' || showResults) && (
+        <OpenInAppBanner
+          appPath={`/cbt/room/${normalizedCode}`}
+          label={`Open Room ${normalizedCode} in the Veno App`}
+        />
+      )}
+
       {/* Top back navigation bar when not actively answering */}
       {(room.status === 'waiting' || showResults) && (
         <div className="max-w-3xl mx-auto px-4 pt-4">

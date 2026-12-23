@@ -1,9 +1,9 @@
 import React, { useState, useEffect } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { motion } from 'framer-motion';
-import { Flame, Clock, BookOpen, Zap, Loader2, ArrowLeft, AlertCircle } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { FaIcon } from '@/components/ui/fa-icon';
 import { useAuth } from '@/providers/AuthProvider';
 import { supabase } from '@/integrations/supabase/client';
 import { toast } from '@/hooks/use-toast';
@@ -11,6 +11,7 @@ import { BattleArena } from '@/components/challenge/BattleArena';
 import { WaitingForOpponent } from '@/components/challenge/WaitingForOpponent';
 import { ChallengeResults } from '@/components/challenge/ChallengeResults';
 import { OpponentWaitingRoom } from '@/components/challenge/OpponentWaitingRoom';
+import { OpenInAppBanner } from '@/components/challenge/OpenInAppBanner';
 
 const JoinChallenge = () => {
   const { shareCode } = useParams<{ shareCode: string }>();
@@ -291,26 +292,32 @@ const JoinChallenge = () => {
   // Wait for auth to finish loading before checking user
   if (authLoading || isLoading) {
     return (
-      <div className="min-h-screen flex items-center justify-center">
-        <Loader2 className="w-8 h-8 animate-spin text-veno-primary" />
+      <div className="min-h-screen bg-background">
+        {shareCode && <OpenInAppBanner appPath={`/cbt/challenge/${shareCode}`} />}
+        <div className="min-h-[70vh] flex items-center justify-center">
+          <FaIcon icon="fa-spinner" className="text-3xl fa-spin text-veno-primary" />
+        </div>
       </div>
     );
   }
 
   if (error) {
     return (
-      <div className="min-h-screen flex items-center justify-center p-4">
-        <Card className="max-w-md w-full">
-          <CardContent className="pt-6 text-center">
-            <AlertCircle className="w-16 h-16 mx-auto mb-4 text-destructive" />
-            <h2 className="text-xl font-bold mb-2">Challenge Error</h2>
-            <p className="text-muted-foreground mb-6">{error}</p>
-            <Button onClick={() => navigate('/cbt/streak-challenge')} className="bg-veno-primary">
-              <ArrowLeft className="w-4 h-4 mr-2" />
-              Go to Streak Challenge
-            </Button>
-          </CardContent>
-        </Card>
+      <div className="min-h-screen bg-background">
+        {shareCode && <OpenInAppBanner appPath={`/cbt/challenge/${shareCode}`} />}
+        <div className="min-h-[75vh] flex items-center justify-center p-4">
+          <Card className="max-w-md w-full">
+            <CardContent className="pt-6 text-center">
+              <FaIcon icon="fa-circle-exclamation" className="text-5xl mx-auto mb-4 text-destructive" />
+              <h2 className="text-xl font-bold mb-2">Challenge Error</h2>
+              <p className="text-muted-foreground mb-6">{error}</p>
+              <Button onClick={() => navigate('/cbt/streak-challenge')} className="bg-veno-primary text-white">
+                <FaIcon icon="fa-arrow-left" className="mr-2 text-xs" />
+                Go to Streak Challenge
+              </Button>
+            </CardContent>
+          </Card>
+        </div>
       </div>
     );
   }
@@ -320,31 +327,37 @@ const JoinChallenge = () => {
     const currentPath = `/cbt/challenge/${shareCode}`;
     
     return (
-      <div className="min-h-screen flex items-center justify-center p-4">
-        <Card className="max-w-md w-full">
-          <CardContent className="pt-6 text-center">
-            <Flame className="w-16 h-16 mx-auto mb-4 text-orange-500" />
-            <h2 className="text-xl font-bold mb-2">Sign in to Accept Challenge</h2>
-            <p className="text-muted-foreground mb-4">
-              You need to be logged in to accept this challenge from{' '}
-              <span className="font-semibold text-foreground">
-                {hostProfile?.display_name || hostProfile?.email?.split('@')[0] || 'a challenger'}
-              </span>
-            </p>
-            <div className="p-3 rounded-lg bg-muted/50 border mb-4">
-              <p className="text-sm font-medium">{challenge?.subject}</p>
-              <p className="text-xs text-muted-foreground">
-                {challenge?.duration_seconds} seconds • {(challenge?.questions as any[])?.length || 0} questions
+      <div className="min-h-screen bg-background">
+        <OpenInAppBanner
+          appPath={currentPath}
+          label="Open this Challenge in the Veno App"
+        />
+        <div className="min-h-[75vh] flex items-center justify-center p-4">
+          <Card className="max-w-md w-full">
+            <CardContent className="pt-6 text-center">
+              <FaIcon icon="fa-fire" className="text-5xl mx-auto mb-4 text-orange-500" />
+              <h2 className="text-xl font-bold mb-2">Sign in to Accept Challenge</h2>
+              <p className="text-muted-foreground mb-4">
+                You need to be logged in to accept this challenge from{' '}
+                <span className="font-semibold text-foreground">
+                  {hostProfile?.display_name || hostProfile?.email?.split('@')[0] || 'a challenger'}
+                </span>
               </p>
-            </div>
-            <Button 
-              onClick={() => navigate(`/auth?returnTo=${encodeURIComponent(currentPath)}`)} 
-              className="w-full bg-veno-primary"
-            >
-              Sign In to Accept
-            </Button>
-          </CardContent>
-        </Card>
+              <div className="p-3 rounded-lg bg-muted/50 border mb-4">
+                <p className="text-sm font-medium">{challenge?.subject}</p>
+                <p className="text-xs text-muted-foreground">
+                  {challenge?.duration_seconds} seconds • {(challenge?.questions as any[])?.length || 0} questions
+                </p>
+              </div>
+              <Button 
+                onClick={() => navigate(`/auth?returnTo=${encodeURIComponent(currentPath)}`)} 
+                className="w-full bg-veno-primary text-white"
+              >
+                Sign In to Accept
+              </Button>
+            </CardContent>
+          </Card>
+        </div>
       </div>
     );
   }
@@ -353,13 +366,19 @@ const JoinChallenge = () => {
   const durationLabel = challenge?.duration_seconds === 30 ? '30 seconds' :
     challenge?.duration_seconds === 60 ? '1 minute' :
     challenge?.duration_seconds === 120 ? '2 minutes' :
-    challenge?.duration_seconds === 240 ? '4 minutes ⚡' : `${challenge?.duration_seconds}s`;
+    challenge?.duration_seconds === 240 ? '4 minutes' : `${challenge?.duration_seconds}s`;
 
   return (
     <div className="min-h-screen bg-background">
+      {shareCode && (
+        <OpenInAppBanner
+          appPath={`/cbt/challenge/${shareCode}`}
+          label="Open this Challenge in the Veno App"
+        />
+      )}
       <div className="container max-w-md mx-auto px-4 py-8">
         <Button variant="ghost" onClick={() => navigate('/cbt/streak-challenge')} className="mb-4">
-          <ArrowLeft className="w-4 h-4 mr-2" /> Back
+          <FaIcon icon="fa-arrow-left" className="mr-2 text-xs" /> Back
         </Button>
 
         <motion.div
@@ -367,8 +386,8 @@ const JoinChallenge = () => {
           animate={{ opacity: 1, y: 0 }}
           className="text-center mb-6"
         >
-          <div className="w-20 h-20 mx-auto mb-4 rounded-full bg-gradient-to-br from-orange-500 to-red-500 flex items-center justify-center">
-            <Flame className="w-10 h-10 text-white" />
+          <div className="w-20 h-20 mx-auto mb-4 rounded-full bg-orange-600 flex items-center justify-center">
+            <FaIcon icon="fa-fire" className="text-3xl text-white" />
           </div>
           <h1 className="text-2xl font-bold">Challenge Received!</h1>
           <p className="text-muted-foreground mt-2">
@@ -383,7 +402,7 @@ const JoinChallenge = () => {
           <CardContent className="space-y-4">
             <div className="flex items-center gap-3">
               <div className="w-10 h-10 rounded-lg bg-veno-primary/10 flex items-center justify-center">
-                <BookOpen className="w-5 h-5 text-veno-primary" />
+                <FaIcon icon="fa-book-open" className="text-veno-primary" />
               </div>
               <div>
                 <p className="text-sm text-muted-foreground">Subject</p>
@@ -393,7 +412,7 @@ const JoinChallenge = () => {
 
             <div className="flex items-center gap-3">
               <div className="w-10 h-10 rounded-lg bg-orange-500/10 flex items-center justify-center">
-                <Clock className="w-5 h-5 text-orange-500" />
+                <FaIcon icon="fa-clock" className="text-orange-500" />
               </div>
               <div>
                 <p className="text-sm text-muted-foreground">Duration</p>
@@ -403,17 +422,17 @@ const JoinChallenge = () => {
 
             <div className="flex items-center gap-3">
               <div className="w-10 h-10 rounded-lg bg-blue-500/10 flex items-center justify-center">
-                <Zap className="w-5 h-5 text-blue-500" />
+                <FaIcon icon="fa-bolt" className="text-blue-500" />
               </div>
               <div>
                 <p className="text-sm text-muted-foreground">Questions</p>
-                <p className="font-medium">{(challenge?.questions as any[])?.length || 0} questions</p>
+                <p className="font-medium">{(challenge?.questions as any[])?.length || 0} shuffled questions</p>
               </div>
             </div>
 
             <div className="flex items-center gap-3">
               <div className="w-10 h-10 rounded-lg bg-purple-500/10 flex items-center justify-center">
-                <Flame className="w-5 h-5 text-purple-500" />
+                <FaIcon icon="fa-fire" className="text-purple-500" />
               </div>
               <div>
                 <p className="text-sm text-muted-foreground">Difficulty</p>
@@ -427,13 +446,13 @@ const JoinChallenge = () => {
           <Button
             onClick={handleJoinChallenge}
             disabled={isJoining}
-            className="w-full bg-gradient-to-r from-orange-500 to-red-500 hover:from-orange-600 hover:to-red-600 text-white"
+            className="w-full bg-orange-600 hover:bg-orange-700 text-white"
             size="lg"
           >
             {isJoining ? (
-              <Loader2 className="w-5 h-5 mr-2 animate-spin" />
+              <FaIcon icon="fa-spinner" className="mr-2 fa-spin text-sm" />
             ) : (
-              <Zap className="w-5 h-5 mr-2" />
+              <FaIcon icon="fa-bolt" className="mr-2 text-sm" />
             )}
             Accept Challenge
           </Button>

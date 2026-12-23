@@ -15,8 +15,11 @@ import {
   ChallengeRoom,
   RoomParticipant,
   formatMathForMarkdown,
+  shuffleQuestionsForUser,
   sortParticipants,
 } from '@/types/challengeRoom';
+import { useChallengeAntiCheat } from '@/hooks/useChallengeAntiCheat';
+import { AntiCheatStatusBar, AntiCheatWarningModal } from '@/components/challenge/AntiCheatOverlay';
 
 interface RoomBattleArenaProps {
   room: ChallengeRoom;
@@ -37,7 +40,16 @@ export const RoomBattleArena: React.FC<RoomBattleArenaProps> = ({
   currentUserId,
   onFinished,
 }) => {
-  const safeQuestions: ChallengeQuestion[] = Array.isArray(room.questions) ? room.questions : [];
+  const safeQuestions: ChallengeQuestion[] = useMemo(
+    () => (Array.isArray(room.questions) ? room.questions : []),
+    [room.questions]
+  );
+
+  // Deterministically shuffle both question order and A/B/C/D options per player
+  const shuffledQuestions = useMemo(
+    () => shuffleQuestionsForUser(safeQuestions, `${room.id}:${currentUserId}`),
+    [safeQuestions, room.id, currentUserId]
+  );
 
   const initialRemaining = useMemo(() => {
     if (!room.started_at) return room.duration_seconds;
@@ -55,6 +67,8 @@ export const RoomBattleArena: React.FC<RoomBattleArenaProps> = ({
   const [lastPointsEarned, setLastPointsEarned] = useState<number | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
+  // Answers stored by canonical originalIndex and canonical original option index
+  // so RoomLeaderboardResults Answer Review always matches accurately
   const answersRef = useRef<(number | null)[]>(new Array(safeQuestions.length).fill(null));
   const scoreRef = useRef(0);
   const correctRef = useRef(0);
@@ -63,6 +77,12 @@ export const RoomBattleArena: React.FC<RoomBattleArenaProps> = ({
   const questionStartMsRef = useRef<number>(Date.now());
   const submittedRef = useRef(false);
   const advanceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    if (answersRef.current.length !== safeQuestions.length) {
+      answersRef.current = new Array(safeQuestions.length).fill(null);
+    }
+  }, [safeQuestions.length]);
 
   useEffect(() => {
     if (countdown <= 0) {
@@ -120,6 +140,12 @@ export const RoomBattleArena: React.FC<RoomBattleArenaProps> = ({
     });
   }, [room.id, currentUserId, onFinished]);
 
+  const antiCheat = useChallengeAntiCheat({
+    active: countdown === 0 && !isSubmitting && shuffledQuestions.length > 0,
+    maxViolations: 3,
+    onForceSubmit: finishMatch,
+  });
+
   useEffect(() => {
     if (countdown > 0 || submittedRef.current) return;
     if (timeRemaining <= 0) {
@@ -143,7 +169,7 @@ export const RoomBattleArena: React.FC<RoomBattleArenaProps> = ({
       clearTimeout(advanceTimerRef.current);
       advanceTimerRef.current = null;
     }
-    if (currentIdx < safeQuestions.length - 1) {
+    if (currentIdx < shuffledQuestions.length - 1) {
       setCurrentIdx((prev) => prev + 1);
       setSelectedOption(null);
       setLastPointsEarned(null);
@@ -151,16 +177,17 @@ export const RoomBattleArena: React.FC<RoomBattleArenaProps> = ({
     } else {
       finishMatch();
     }
-  }, [currentIdx, safeQuestions.length, finishMatch]);
+  }, [currentIdx, shuffledQuestions.length, finishMatch]);
 
   const handleSelectOption = async (optionIndex: number) => {
     if (selectedOption !== null || submittedRef.current) return;
 
-    const currentQ = safeQuestions[currentIdx];
+    const currentQ = shuffledQuestions[currentIdx];
     if (!currentQ) return;
 
     setSelectedOption(optionIndex);
-    answersRef.current[currentIdx] = optionIndex;
+    // Map back to canonical question & option indices for post-match Answer Review
+    answersRef.current[currentQ.originalIndex] = currentQ.optionOrder[optionIndex] ?? optionIndex;
     answeredRef.current += 1;
 
     const isCorrect = optionIndex === currentQ.answer;
@@ -224,7 +251,7 @@ export const RoomBattleArena: React.FC<RoomBattleArenaProps> = ({
     return `${m}:${s.toString().padStart(2, '0')}`;
   };
 
-  if (safeQuestions.length === 0) {
+  if (shuffledQuestions.length === 0) {
     return (
       <div className="max-w-xl mx-auto p-6 text-center">
         <Card className="p-8">
@@ -242,7 +269,7 @@ export const RoomBattleArena: React.FC<RoomBattleArenaProps> = ({
     return (
       <div className="min-h-[70vh] flex flex-col items-center justify-center p-4 text-center">
         <Badge variant="secondary" className="mb-4 text-sm px-3 py-1">
-          {room.subject} • {safeQuestions.length} Questions
+          {room.subject} • {shuffledQuestions.length} Shuffled Questions
         </Badge>
         <AnimatePresence mode="wait">
           <motion.div
@@ -260,15 +287,21 @@ export const RoomBattleArena: React.FC<RoomBattleArenaProps> = ({
         <p className="text-sm text-muted-foreground mt-1">
           Answer fast and accurately for speed bonus points!
         </p>
+        <p className="text-xs text-muted-foreground mt-2 flex items-center gap-1.5">
+          <FaIcon icon="fa-shield-halved" className="text-veno-primary" />
+          Anti-cheat lock activates once the match begins — do not copy or leave the app.
+        </p>
       </div>
     );
   }
 
-  const question = safeQuestions[currentIdx];
+  const question = shuffledQuestions[currentIdx];
   const isTimeCritical = timeRemaining <= 15;
 
   return (
-    <div className="max-w-3xl mx-auto px-3 sm:px-4 py-4 space-y-4">
+    <div className="max-w-3xl mx-auto px-3 sm:px-4 py-4 space-y-4 select-none veno-anticheat-lock">
+      <AntiCheatWarningModal state={antiCheat} />
+      <AntiCheatStatusBar state={antiCheat} />
       {/* Live Multiplayer Scoreboard Strip */}
       <Card className="p-3 bg-muted/40 border-veno-primary/25">
         <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
@@ -312,10 +345,10 @@ export const RoomBattleArena: React.FC<RoomBattleArenaProps> = ({
       <div className="flex items-center justify-between gap-3">
         <div className="flex items-center gap-3 flex-1 min-w-0">
           <span className="text-sm font-semibold whitespace-nowrap">
-            Q{currentIdx + 1}/{safeQuestions.length}
+            Q{currentIdx + 1}/{shuffledQuestions.length}
           </span>
           <Progress
-            value={((currentIdx + (selectedOption !== null ? 1 : 0)) / safeQuestions.length) * 100}
+            value={((currentIdx + (selectedOption !== null ? 1 : 0)) / shuffledQuestions.length) * 100}
             className="flex-1 h-2.5"
           />
           {streakInMatch >= 2 && (
@@ -429,7 +462,7 @@ export const RoomBattleArena: React.FC<RoomBattleArenaProps> = ({
         <Button
           variant="outline"
           onClick={goToNextQuestion}
-          disabled={selectedOption !== null || currentIdx >= safeQuestions.length - 1}
+          disabled={selectedOption !== null || currentIdx >= shuffledQuestions.length - 1}
         >
           Skip
         </Button>

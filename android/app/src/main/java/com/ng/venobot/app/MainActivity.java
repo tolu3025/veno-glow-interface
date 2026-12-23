@@ -5,6 +5,9 @@ import android.os.Bundle;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.Window;
+import android.view.WindowManager;
+import android.webkit.JavascriptInterface;
+import android.webkit.WebView;
 import androidx.core.graphics.Insets;
 import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowCompat;
@@ -16,10 +19,36 @@ public class MainActivity extends BridgeActivity {
 
     private static final int VENO_BRAND_GREEN = Color.parseColor("#165B33");
 
+    private final class AndroidSecurityBridge {
+        @JavascriptInterface
+        public void setSecureScreen(final boolean enabled) {
+            runOnUiThread(() -> {
+                Window window = getWindow();
+                if (window == null) {
+                    return;
+                }
+                if (enabled) {
+                    window.addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+                } else {
+                    window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE);
+                }
+            });
+        }
+    }
+
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         configureSystemBarsAndInsets();
+        registerSecurityBridge();
+    }
+
+    private void registerSecurityBridge() {
+        if (getBridge() == null || getBridge().getWebView() == null) {
+            return;
+        }
+        WebView webView = getBridge().getWebView();
+        webView.addJavascriptInterface(new AndroidSecurityBridge(), "VenoAndroidSecurity");
     }
 
     @Override

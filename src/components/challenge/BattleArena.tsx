@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback, useRef } from 'react';
+import React, { useState, useEffect, useCallback, useRef, useMemo } from 'react';
 import { motion } from 'framer-motion';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
@@ -10,7 +10,9 @@ import ReactMarkdown from 'react-markdown';
 import remarkMath from 'remark-math';
 import rehypeKatex from 'rehype-katex';
 import 'katex/dist/katex.min.css';
-import { formatMathForMarkdown } from '@/types/challengeRoom';
+import { formatMathForMarkdown, shuffleQuestionsForUser } from '@/types/challengeRoom';
+import { useChallengeAntiCheat } from '@/hooks/useChallengeAntiCheat';
+import { AntiCheatStatusBar, AntiCheatWarningModal } from '@/components/challenge/AntiCheatOverlay';
 
 interface Question {
   question: string;
@@ -38,8 +40,16 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
 }) => {
   const { user } = useAuth();
 
-  // Ensure questions is always a valid array
-  const safeQuestions = Array.isArray(questions) && questions.length > 0 ? questions : [];
+  // Ensure questions is always a valid array and shuffle deterministically per player
+  const rawQuestions = useMemo(
+    () => (Array.isArray(questions) && questions.length > 0 ? questions : []),
+    [questions]
+  );
+
+  const safeQuestions = useMemo(
+    () => shuffleQuestionsForUser(rawQuestions, `${challengeId}:${user?.id || 'player'}`),
+    [rawQuestions, challengeId, user?.id]
+  );
 
   const [currentQuestion, setCurrentQuestion] = useState(0);
   const [selectedAnswer, setSelectedAnswer] = useState<number | null>(null);
@@ -64,6 +74,12 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
 
     onComplete(score);
   }, [safeQuestions, onComplete]);
+
+  const antiCheat = useChallengeAntiCheat({
+    active: !isSubmitting && safeQuestions.length > 0,
+    maxViolations: 3,
+    onForceSubmit: handleSubmit,
+  });
 
   // Timer
   useEffect(() => {
@@ -132,14 +148,15 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
     answersRef.current = newAnswers;
     setAnswers(newAnswers);
 
-    const isCorrect = answerIndex === safeQuestions[currentQuestion].answer;
+    const currentQ = safeQuestions[currentQuestion];
+    const isCorrect = answerIndex === currentQ.answer;
 
-    // Save answer to database
+    // Save answer to database using canonical question & option indices
     await supabase.from('challenge_answers').insert({
       challenge_id: challengeId,
       user_id: user?.id,
-      question_index: currentQuestion,
-      selected_answer: answerIndex,
+      question_index: currentQ.originalIndex,
+      selected_answer: currentQ.optionOrder[answerIndex] ?? answerIndex,
       is_correct: isCorrect,
     });
 
@@ -164,9 +181,12 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
   const isTimeCritical = timeRemaining <= 10;
 
   return (
-    <div className="max-w-2xl mx-auto p-4">
+    <div className="max-w-2xl mx-auto p-4 space-y-4 select-none veno-anticheat-lock">
+      <AntiCheatWarningModal state={antiCheat} />
+      <AntiCheatStatusBar state={antiCheat} />
+
       {/* Header */}
-      <div className="flex items-center justify-between mb-6">
+      <div className="flex items-center justify-between">
         <div className="flex items-center gap-4">
           <div className="text-sm text-muted-foreground">
             Question {currentQuestion + 1}/{safeQuestions.length}

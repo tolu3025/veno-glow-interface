@@ -1,0 +1,12 @@
+[
+  {
+    "relation": ["delegate_permission/common.handle_all_urls"],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "com.ng.venobot.app",
+      "sha256_cert_fingerprints": [
+        "97:B4:59:FD:D2:1C:E0:C6:95:51:FB:C2:1D:CD:8A:B0:62:54:FE:53:CA:83:36:C0:02:88:90:D5:3F:3E:D1:28"
+      ]
+    }
+  }
+]
