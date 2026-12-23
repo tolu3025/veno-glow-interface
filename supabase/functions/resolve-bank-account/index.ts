@@ -12,9 +12,9 @@ interface BankItem {
 }
 
 const FALLBACK_NG_BANKS: BankItem[] = [
-  { code: '999992', name: 'OPay Digital Services (OPay)' },
-  { code: '999991', name: 'PalmPay' },
-  { code: '50211', name: 'Kuda Bank' },
+  { code: '100004', name: 'Opay' },
+  { code: '100033', name: 'PalmPay' },
+  { code: '090267', name: 'Kuda Bank' },
   { code: '50515', name: 'Moniepoint MFB' },
   { code: '058', name: 'GTBank (Guaranty Trust Bank)' },
   { code: '044', name: 'Access Bank' },

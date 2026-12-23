@@ -7,10 +7,11 @@ const corsHeaders = {
   'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
 };
 
+// Official Flutterwave /v3/banks/NG codes (NOT Paystack codes!)
 const BANK_NAME_TO_CODE: Array<[string, string]> = [
-  ['opay', '999992'],
-  ['palmpay', '999991'],
-  ['kuda', '50211'],
+  ['opay', '100004'],
+  ['palmpay', '100033'],
+  ['kuda', '090267'],
   ['moniepoint', '50515'],
   ['gtbank', '058'],
   ['guaranty trust', '058'],
@@ -35,9 +36,53 @@ const BANK_NAME_TO_CODE: Array<[string, string]> = [
   ['jaiz', '301'],
 ];
 
-function inferBankCode(bankName: string, explicitCode?: string | null): string | null {
-  if (explicitCode && explicitCode.trim()) return explicitCode.trim();
-  const lower = (bankName || '').toLowerCase();
+const LEGACY_BAD_CODES: Record<string, string> = {
+  '999992': '100004', // OPay on Flutterwave is 100004
+  '999991': '100033', // PalmPay on Flutterwave is 100033
+  '50211': '090267',  // Kuda on Flutterwave is 090267
+};
+
+async function resolveFlutterwaveBankCode(
+  bankName: string,
+  explicitCode: string | null | undefined,
+  flutterwaveSecretKey?: string
+): Promise<string | null> {
+  const cleanedExplicit = (explicitCode || '').trim();
+  if (cleanedExplicit) {
+    if (LEGACY_BAD_CODES[cleanedExplicit]) {
+      return LEGACY_BAD_CODES[cleanedExplicit];
+    }
+    return cleanedExplicit;
+  }
+
+  const lower = (bankName || '').trim().toLowerCase();
+  if (!lower) return null;
+
+  // 1. Check live Flutterwave NG banks directory first so code always matches Flutterwave's exact code
+  if (flutterwaveSecretKey) {
+    try {
+      const res = await fetch('https://api.flutterwave.com/v3/banks/NG', {
+        headers: { Authorization: `Bearer ${flutterwaveSecretKey}` },
+      });
+      const json = await res.json().catch(() => ({}));
+      if (res.ok && json?.status === 'success' && Array.isArray(json.data)) {
+        const exact = json.data.find(
+          (b: any) => String(b.name || '').trim().toLowerCase() === lower
+        );
+        if (exact?.code) return String(exact.code).trim();
+
+        const partial = json.data.find((b: any) => {
+          const n = String(b.name || '').trim().toLowerCase();
+          return n.includes(lower) || lower.includes(n);
+        });
+        if (partial?.code) return String(partial.code).trim();
+      }
+    } catch (err) {
+      console.warn('Live Flutterwave bank lookup skipped:', err);
+    }
+  }
+
+  // 2. Fallback to verified Flutterwave bank code map
   for (const [needle, code] of BANK_NAME_TO_CODE) {
     if (lower.includes(needle)) return code;
   }
@@ -463,12 +508,23 @@ serve(async (req) => {
         );
       }
 
-      const bankCode = inferBankCode(reqRow.bank_name, body.bankCode || reqRow.bank_code);
+      const bankCode = await resolveFlutterwaveBankCode(
+        reqRow.bank_name,
+        body.bankCode || reqRow.bank_code,
+        flutterwaveSecretKey
+      );
       if (!bankCode) {
         return new Response(
-          JSON.stringify({ success: false, error: `Unknown CBN bank code for "${reqRow.bank_name}"` }),
+          JSON.stringify({ success: false, error: `Unknown Flutterwave bank code for "${reqRow.bank_name}"` }),
           { status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
         );
+      }
+
+      if (bankCode !== reqRow.bank_code) {
+        await adminClient
+          .from('prize_withdrawal_requests')
+          .update({ bank_code: bankCode })
+          .eq('id', reqRow.id);
       }
 
       const result = await executeFlutterwaveTransfer({
@@ -488,7 +544,11 @@ serve(async (req) => {
     // MODE 3 (DEFAULT): Student requests withdrawal -> debit wallet atomically -> auto-dispatch Flutterwave transfer!
     const amountNgn = Math.floor(Number(body.amountNgn || 0));
     const bankName = String(body.bankName || '').trim();
-    const bankCode = inferBankCode(bankName, body.bankCode);
+    const bankCode = await resolveFlutterwaveBankCode(
+      bankName,
+      body.bankCode,
+      flutterwaveSecretKey
+    );
     const accountNumber = String(body.accountNumber || '').replace(/\D/g, '');
     const accountName = String(body.accountName || '').trim();
     const userEmail = String(body.userEmail || user.email || '').trim();

@@ -44,7 +44,7 @@ export const PrizeWithdrawalModal: React.FC<PrizeWithdrawalModalProps> = ({
 
   const [banks, setBanks] = useState<NigerianBankOption[]>(FALLBACK_NIGERIAN_BANKS);
   const [bankSearch, setBankSearch] = useState('');
-  const [selectedBankCode, setSelectedBankCode] = useState('999992'); // OPay default
+  const [selectedBankCode, setSelectedBankCode] = useState('100004'); // OPay default on Flutterwave
   const [amountInput, setAmountInput] = useState(String(claimableNgn || 0));
   const [accountNumber, setAccountNumber] = useState('');
   const [accountName, setAccountName] = useState('');
