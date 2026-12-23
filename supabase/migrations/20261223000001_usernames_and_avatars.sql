@@ -37,6 +37,7 @@ LANGUAGE plpgsql
 SECURITY DEFINER
 SET search_path = public
 AS $$
+#variable_conflict use_column
 DECLARE
   v_clean TEXT;
   v_me UUID := auth.uid();
@@ -73,6 +74,7 @@ LANGUAGE plpgsql
 SECURITY DEFINER
 SET search_path = public
 AS $$
+#variable_conflict use_column
 DECLARE
   v_user_id UUID := auth.uid();
   v_user_email TEXT;
