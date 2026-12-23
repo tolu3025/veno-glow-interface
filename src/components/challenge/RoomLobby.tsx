@@ -3,7 +3,8 @@ import { motion } from 'framer-motion';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
-import { Avatar, AvatarFallback } from '@/components/ui/avatar';
+import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
+import { getDeterministicFunnyAvatar } from '@/data/funnyAvatars';
 import { FaIcon } from '@/components/ui/fa-icon';
 import { toast } from '@/hooks/use-toast';
 import { getPublicOrigin, shareLink } from '@/utils/publicUrl';
@@ -285,7 +286,12 @@ export const RoomLobby: React.FC<RoomLobbyProps> = ({
                   }`}
                 >
                   <div className="flex items-center gap-3 min-w-0">
-                    <Avatar className="w-9 h-9 shrink-0">
+                    <Avatar className="w-10 h-10 border border-veno-primary/30 shrink-0">
+                      <AvatarImage
+                        src={p.avatar_url || getDeterministicFunnyAvatar(p.user_id).url}
+                        alt={p.display_name}
+                        className="object-cover"
+                      />
                       <AvatarFallback
                         className={
                           isRoomHost
@@ -293,7 +299,7 @@ export const RoomLobby: React.FC<RoomLobbyProps> = ({
                             : 'bg-veno-primary/20 text-veno-primary font-bold'
                         }
                       >
-                        {p.display_name.charAt(0).toUpperCase()}
+                        {p.display_name.replace(/^@/, '').charAt(0).toUpperCase()}
                       </AvatarFallback>
                     </Avatar>
                     <div className="min-w-0">

@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">
+  <rect width="128" height="128" rx="64" fill="#DBEAFE"/>
+  <!-- Curved Cool Banana -->
+  <path d="M 86 24 C 98 46, 98 86, 66 106 C 50 115, 34 108, 36 94 C 54 90, 68 68, 66 36 C 65 26, 76 18, 86 24 Z" fill="#FACC15" stroke="#854D0E" stroke-width="4" stroke-linejoin="round"/>
+  <!-- Stem -->
+  <rect x="75" y="16" width="8" height="10" rx="2" transform="rotate(14 79 21)" fill="#713F12"/>
+  <!-- Pixel Deal-With-It Shades -->
+  <rect x="44" y="54" width="52" height="6" fill="#0F172A"/>
+  <rect x="48" y="60" width="20" height="12" fill="#0F172A"/>
+  <rect x="72" y="60" width="20" height="12" fill="#0F172A"/>
+  <rect x="52" y="62" width="4" height="4" fill="#FFFFFF"/>
+  <rect x="56" y="66" width="4" height="4" fill="#FFFFFF"/>
+  <rect x="76" y="62" width="4" height="4" fill="#FFFFFF"/>
+  <rect x="80" y="66" width="4" height="4" fill="#FFFFFF"/>
+  <!-- Smug Smirk -->
+  <path d="M 58 84 Q 70 91 80 80" fill="none" stroke="#854D0E" stroke-width="4" stroke-linecap="round"/>
+  <!-- Sparkle -->
+  <polygon points="32,36 35,44 43,47 35,50 32,58 29,50 21,47 29,44" fill="#F59E0B"/>
+</svg>

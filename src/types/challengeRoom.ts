@@ -115,6 +115,7 @@ export interface RoomParticipant {
   room_id: string;
   user_id: string;
   display_name: string;
+  avatar_url?: string | null;
   score: number;
   correct_count: number;
   total_answered: number;

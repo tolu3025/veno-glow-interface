@@ -11,6 +11,8 @@ import MobileMenu from "@/components/ui/mobile-menu";
 import { StreakDisplay } from "@/components/streak/StreakDisplay";
 import { FloatingPaths } from "@/components/ui/background-paths";
 import { CourseSearchModal } from "@/components/search/CourseSearchModal";
+import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
+import { resolvePlayerAvatarUrl, resolvePlayerDisplayName } from "@/services/profileIdentityService";
 
 const MainLayout = () => {
   const { user, signOut } = useAuth();
@@ -97,18 +99,26 @@ const MainLayout = () => {
             <div className="hidden md:flex items-center space-x-2">
               {user ? (
                 <>
-                  <div className="text-sm text-muted-foreground hidden md:block">
-                    {user.email}
-                  </div>
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    className="rounded-full"
+                  <button
+                    type="button"
                     onClick={() => navigate('/profile')}
+                    className="flex items-center gap-2 px-2 py-1 rounded-full hover:bg-muted transition-colors"
+                    title="View & edit your profile"
                   >
-                    <UserCircle className="h-5 w-5" />
-                    <span className="sr-only">Profile</span>
-                  </Button>
+                    <Avatar className="h-7 w-7 border border-veno-primary/40">
+                      <AvatarImage
+                        src={resolvePlayerAvatarUrl(user)}
+                        alt={resolvePlayerDisplayName(user)}
+                        className="object-cover"
+                      />
+                      <AvatarFallback className="text-xs font-bold bg-veno-primary/15 text-veno-primary">
+                        {resolvePlayerDisplayName(user).replace(/^@/, '').charAt(0).toUpperCase()}
+                      </AvatarFallback>
+                    </Avatar>
+                    <span className="text-sm font-medium max-w-[140px] truncate">
+                      {resolvePlayerDisplayName(user)}
+                    </span>
+                  </button>
                   <Button 
                     variant="ghost" 
                     size="sm"

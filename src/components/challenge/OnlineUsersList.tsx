@@ -4,7 +4,8 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { FaIcon } from '@/components/ui/fa-icon';
 import { OnlineUser } from '@/hooks/useOnlineUsers';
-import { Avatar, AvatarFallback } from '@/components/ui/avatar';
+import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
+import { getDeterministicFunnyAvatar } from '@/data/funnyAvatars';
 
 interface OnlineUsersListProps {
   users: OnlineUser[];
@@ -56,9 +57,14 @@ export const OnlineUsersList: React.FC<OnlineUsersListProps> = ({
               >
                 <div className="flex items-center gap-3">
                   <div className="relative">
-                    <Avatar className="w-10 h-10">
+                    <Avatar className="w-10 h-10 border border-veno-primary/30">
+                      <AvatarImage
+                        src={user.avatar_url || getDeterministicFunnyAvatar(user.user_id).url}
+                        alt={user.username}
+                        className="object-cover"
+                      />
                       <AvatarFallback className="bg-veno-primary/20 text-veno-primary font-semibold">
-                        {user.username.charAt(0).toUpperCase()}
+                        {user.username.replace(/^@/, '').charAt(0).toUpperCase()}
                       </AvatarFallback>
                     </Avatar>
                     <motion.div

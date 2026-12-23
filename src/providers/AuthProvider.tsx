@@ -3,6 +3,7 @@ import { createContext, useContext, useEffect, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { User, Session, AuthChangeEvent } from "@supabase/supabase-js";
 import { getAuthRedirectUrl } from "@/utils/nativeAuth";
+import { saveProfileIdentity } from "@/services/profileIdentityService";
 import { toast } from "sonner";
 
 type AuthContextType = {
@@ -68,7 +69,16 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
       if (currentSession && event === "SIGNED_IN") {
         setSession(currentSession);
         setUser(currentSession.user);
-        // Don't show toast here to avoid interfering with redirect flow
+        // Sync signup username / funny avatar from auth metadata into public.profiles once signed in
+        const meta = currentSession.user.user_metadata || {};
+        if (meta.username || meta.avatar_url) {
+          saveProfileIdentity({
+            userId: currentSession.user.id,
+            username: meta.username,
+            displayName: meta.full_name || meta.name,
+            avatarUrl: meta.avatar_url,
+          }).catch(() => {});
+        }
         console.log("User signed in:", currentSession.user.email);
       }
       

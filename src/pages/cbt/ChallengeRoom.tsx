@@ -17,6 +17,10 @@ import { RoomBattleArena } from '@/components/challenge/RoomBattleArena';
 import { RoomLeaderboardResults } from '@/components/challenge/RoomLeaderboardResults';
 import { CreateRoomModal } from '@/components/challenge/CreateRoomModal';
 import { OpenInAppBanner } from '@/components/challenge/OpenInAppBanner';
+import {
+  resolvePlayerAvatarUrl,
+  resolvePlayerDisplayName,
+} from '@/services/profileIdentityService';
 
 const ChallengeRoomPage: React.FC = () => {
   const { roomCode } = useParams<{ roomCode: string }>();
@@ -110,19 +114,14 @@ const ChallengeRoomPage: React.FC = () => {
             return;
           }
 
-          const { data: profile } = await supabase
+          const { data: profile } = await (supabase as any)
             .from('profiles')
-            .select('display_name, email')
+            .select('username, display_name, avatar_url, email')
             .eq('id', user.id)
             .maybeSingle();
 
-          const displayName =
-            profile?.display_name ||
-            user.user_metadata?.full_name ||
-            user.user_metadata?.name ||
-            profile?.email?.split('@')[0] ||
-            user.email?.split('@')[0] ||
-            'Player';
+          const displayName = resolvePlayerDisplayName(user, profile);
+          const avatarUrl = resolvePlayerAvatarUrl(user, profile);
 
           const { error: joinErr } = await (supabase as any)
             .from('challenge_room_participants')
@@ -131,6 +130,7 @@ const ChallengeRoomPage: React.FC = () => {
                 room_id: typedRoom.id,
                 user_id: user.id,
                 display_name: displayName,
+                avatar_url: avatarUrl,
               },
               { onConflict: 'room_id,user_id' }
             );

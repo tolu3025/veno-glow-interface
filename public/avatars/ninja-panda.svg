@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">
+  <rect width="128" height="128" rx="64" fill="#FEE2E2"/>
+  <!-- Panda Ears -->
+  <circle cx="34" cy="38" r="15" fill="#1E293B"/>
+  <circle cx="94" cy="38" r="15" fill="#1E293B"/>
+  <!-- Panda Head -->
+  <ellipse cx="64" cy="70" rx="38" ry="35" fill="#FFFFFF" stroke="#1E293B" stroke-width="4"/>
+  <!-- Red Ninja Headband + Flying Ties -->
+  <path d="M 96 48 L 116 42 L 112 54 Z" fill="#DC2626" stroke="#7F1D1D" stroke-width="2.5" stroke-linejoin="round"/>
+  <path d="M 96 54 L 114 62 L 106 68 Z" fill="#EF4444" stroke="#7F1D1D" stroke-width="2.5" stroke-linejoin="round"/>
+  <rect x="27" y="46" width="74" height="13" rx="5" fill="#DC2626" stroke="#7F1D1D" stroke-width="3"/>
+  <rect x="54" y="48" width="20" height="9" rx="2" fill="#CBD5E1" stroke="#475569" stroke-width="2"/>
+  <!-- Panda Eye Patches -->
+  <ellipse cx="47" cy="70" rx="12" ry="10" transform="rotate(-12 47 70)" fill="#1E293B"/>
+  <ellipse cx="81" cy="70" rx="12" ry="10" transform="rotate(12 81 70)" fill="#1E293B"/>
+  <!-- Goofy Fierce Eyes -->
+  <circle cx="48" cy="69" r="4.5" fill="#FFFFFF"/>
+  <circle cx="80" cy="69" r="4.5" fill="#FFFFFF"/>
+  <circle cx="49" cy="69" r="2.2" fill="#0F172A"/>
+  <circle cx="79" cy="69" r="2.2" fill="#0F172A"/>
+  <!-- Nose + Cheeky Smirk -->
+  <ellipse cx="64" cy="80" rx="6" ry="4" fill="#1E293B"/>
+  <path d="M 52 88 Q 66 96 78 86" fill="none" stroke="#1E293B" stroke-width="3.5" stroke-linecap="round"/>
+</svg>

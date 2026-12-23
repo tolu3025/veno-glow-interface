@@ -12,7 +12,14 @@ import { VenoLogo } from '@/components/ui/logo';
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from '@/components/ui/card';
 import { Separator } from '@/components/ui/separator';
 import { GoogleIcon } from '@/components/ui/GoogleIcon';
-import { Loader2, Eye, EyeOff, ArrowLeft } from 'lucide-react';
+import { FaIcon } from '@/components/ui/fa-icon';
+import { AvatarPicker } from '@/components/profile/AvatarPicker';
+import { FUNNY_DEFAULT_AVATARS } from '@/data/funnyAvatars';
+import {
+  checkUsernameAvailability,
+  normalizeUsername,
+  validateUsernameFormat,
+} from '@/services/profileIdentityService';
 
 interface AuthPageProps {
   initialMode?: 'login' | 'signup';
@@ -23,6 +30,10 @@ const AuthPage: React.FC<AuthPageProps> = ({ initialMode = 'login' }) => {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
+  const [username, setUsername] = useState('');
+  const [selectedAvatarUrl, setSelectedAvatarUrl] = useState<string>(FUNNY_DEFAULT_AVATARS[0].url);
+  const [usernameStatus, setUsernameStatus] = useState<'idle' | 'checking' | 'available' | 'invalid' | 'taken'>('idle');
+  const [usernameHint, setUsernameHint] = useState('');
   const [loading, setLoading] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
@@ -41,6 +52,44 @@ const AuthPage: React.FC<AuthPageProps> = ({ initialMode = 'login' }) => {
       navigate(returnTo);
     }
   }, [user, navigate, returnTo]);
+
+  useEffect(() => {
+    if (mode !== 'signup') return;
+    const trimmed = username.trim();
+    if (!trimmed) {
+      setUsernameStatus('idle');
+      setUsernameHint('Pick a unique @username (3-20 lowercase letters, numbers, or _)');
+      return;
+    }
+
+    const fmt = validateUsernameFormat(trimmed);
+    if (!fmt.valid) {
+      setUsernameStatus('invalid');
+      setUsernameHint(fmt.error || 'Invalid username');
+      return;
+    }
+
+    let cancelled = false;
+    setUsernameStatus('checking');
+    setUsernameHint('Checking availability...');
+
+    const t = window.setTimeout(async () => {
+      const res = await checkUsernameAvailability(fmt.normalized);
+      if (cancelled) return;
+      if (res.available) {
+        setUsernameStatus('available');
+        setUsernameHint(`@${res.normalized} is available!`);
+      } else {
+        setUsernameStatus('taken');
+        setUsernameHint(res.error || `@${res.normalized} is taken`);
+      }
+    }, 350);
+
+    return () => {
+      cancelled = true;
+      window.clearTimeout(t);
+    };
+  }, [username, mode]);
 
   const handleGoogleSignIn = async () => {
     setLoading(true);
@@ -120,6 +169,22 @@ const AuthPage: React.FC<AuthPageProps> = ({ initialMode = 'login' }) => {
           return;
         }
 
+        const cleanUsername = normalizeUsername(username);
+        if (cleanUsername) {
+          const fmt = validateUsernameFormat(cleanUsername);
+          if (!fmt.valid) {
+            toast.error(fmt.error || 'Please enter a valid username');
+            setLoading(false);
+            return;
+          }
+          const availability = await checkUsernameAvailability(fmt.normalized);
+          if (!availability.available) {
+            toast.error(availability.error || 'That username is already taken');
+            setLoading(false);
+            return;
+          }
+        }
+
         const redirectUrl = getAuthRedirectUrl(returnTo);
         console.log('Sign up redirect URL:', redirectUrl);
         
@@ -128,6 +193,11 @@ const AuthPage: React.FC<AuthPageProps> = ({ initialMode = 'login' }) => {
           password,
           options: {
             emailRedirectTo: redirectUrl,
+            data: {
+              username: cleanUsername || undefined,
+              full_name: cleanUsername || undefined,
+              avatar_url: selectedAvatarUrl,
+            },
           },
         });
 
@@ -174,7 +244,7 @@ const AuthPage: React.FC<AuthPageProps> = ({ initialMode = 'login' }) => {
   // Forgot Password View
   if (mode === 'forgot-password') {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-gradient-to-br from-primary/5 via-background to-primary/10 p-4">
+      <div className="min-h-screen flex items-center justify-center bg-background p-4">
         <Card className="w-full max-w-md border-primary/20">
           <CardHeader className="space-y-1">
             <div className="flex items-center justify-center gap-2 mb-4">
@@ -196,7 +266,7 @@ const AuthPage: React.FC<AuthPageProps> = ({ initialMode = 'login' }) => {
             {resetEmailSent ? (
               <div className="text-center space-y-4">
                 <div className="w-16 h-16 bg-primary/10 rounded-full flex items-center justify-center mx-auto">
-                  <span className="text-3xl">📧</span>
+                  <FaIcon icon="fa-envelope" className="text-2xl text-veno-primary" />
                 </div>
                 <p className="text-sm text-muted-foreground">
                   Didn't receive the email? Check your spam folder or try again.
@@ -226,7 +296,7 @@ const AuthPage: React.FC<AuthPageProps> = ({ initialMode = 'login' }) => {
 
                 <Button type="submit" className="w-full" disabled={loading}>
                   {loading ? (
-                    <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                    <FaIcon icon="fa-spinner" className="mr-2 fa-spin text-xs" />
                   ) : null}
                   Send Reset Link
                 </Button>
@@ -243,7 +313,7 @@ const AuthPage: React.FC<AuthPageProps> = ({ initialMode = 'login' }) => {
               className="text-primary hover:underline font-medium text-sm w-full text-center flex items-center justify-center gap-2"
               disabled={loading}
             >
-              <ArrowLeft className="h-4 w-4" />
+              <FaIcon icon="fa-arrow-left" className="text-xs" />
               Back to Sign In
             </button>
           </CardFooter>
@@ -253,7 +323,7 @@ const AuthPage: React.FC<AuthPageProps> = ({ initialMode = 'login' }) => {
   }
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-gradient-to-br from-primary/5 via-background to-primary/10 p-4">
+    <div className="min-h-screen flex items-center justify-center bg-background p-4">
       <Card className="w-full max-w-md border-primary/20">
         <CardHeader className="space-y-1">
           <div className="flex items-center justify-center gap-2 mb-4">
@@ -266,7 +336,7 @@ const AuthPage: React.FC<AuthPageProps> = ({ initialMode = 'login' }) => {
           <CardDescription className="text-center">
             {mode === 'login' 
               ? 'Sign in to your account to continue' 
-              : 'Sign up to get started'
+              : 'Pick a username, funny avatar & get started'
             }
           </CardDescription>
         </CardHeader>
@@ -279,7 +349,7 @@ const AuthPage: React.FC<AuthPageProps> = ({ initialMode = 'login' }) => {
             className="w-full"
           >
             {loading ? (
-              <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+              <FaIcon icon="fa-spinner" className="mr-2 fa-spin text-xs" />
             ) : (
               <GoogleIcon className="mr-2 h-4 w-4" />
             )}
@@ -298,6 +368,66 @@ const AuthPage: React.FC<AuthPageProps> = ({ initialMode = 'login' }) => {
           </div>
 
           <form onSubmit={handleEmailAuth} className="space-y-4">
+            {mode === 'signup' && (
+              <>
+                <div className="space-y-1.5">
+                  <Label htmlFor="signup-username">Username</Label>
+                  <div className="relative">
+                    <span className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground font-mono text-sm">
+                      @
+                    </span>
+                    <Input
+                      id="signup-username"
+                      type="text"
+                      placeholder="e.g. quiz_champ24"
+                      value={username}
+                      onChange={(e) => setUsername(normalizeUsername(e.target.value))}
+                      maxLength={20}
+                      disabled={loading}
+                      className="pl-7 pr-9 font-mono"
+                    />
+                    <span className="absolute right-3 top-1/2 -translate-y-1/2 text-xs">
+                      {usernameStatus === 'checking' && (
+                        <FaIcon icon="fa-spinner" className="fa-spin text-muted-foreground" />
+                      )}
+                      {usernameStatus === 'available' && (
+                        <FaIcon icon="fa-circle-check" className="text-emerald-600" />
+                      )}
+                      {(usernameStatus === 'taken' || usernameStatus === 'invalid') && (
+                        <FaIcon icon="fa-circle-xmark" className="text-destructive" />
+                      )}
+                    </span>
+                  </div>
+                  {usernameHint && (
+                    <p
+                      className={`text-[11px] ${
+                        usernameStatus === 'available'
+                          ? 'text-emerald-600'
+                          : usernameStatus === 'taken' || usernameStatus === 'invalid'
+                            ? 'text-destructive'
+                            : 'text-muted-foreground'
+                      }`}
+                    >
+                      {usernameHint}
+                    </p>
+                  )}
+                </div>
+
+                <div className="space-y-1.5">
+                  <Label className="flex items-center gap-1.5">
+                    <FaIcon icon="fa-face-grin-squint" className="text-xs text-veno-primary" />
+                    <span>Pick a Funny Avatar</span>
+                  </Label>
+                  <AvatarPicker
+                    value={selectedAvatarUrl}
+                    onChange={setSelectedAvatarUrl}
+                    allowUpload={false}
+                    compact
+                  />
+                </div>
+              </>
+            )}
+
             <div className="space-y-2">
               <Label htmlFor="email">Email</Label>
               <Input
@@ -341,7 +471,7 @@ const AuthPage: React.FC<AuthPageProps> = ({ initialMode = 'login' }) => {
                   className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground transition-colors"
                   tabIndex={-1}
                 >
-                  {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                  <FaIcon icon={showPassword ? 'fa-eye-slash' : 'fa-eye'} className="text-xs" />
                 </button>
               </div>
             </div>
@@ -366,7 +496,7 @@ const AuthPage: React.FC<AuthPageProps> = ({ initialMode = 'login' }) => {
                     className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground transition-colors"
                     tabIndex={-1}
                   >
-                    {showConfirmPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                    <FaIcon icon={showConfirmPassword ? 'fa-eye-slash' : 'fa-eye'} className="text-xs" />
                   </button>
                 </div>
               </div>
@@ -374,7 +504,7 @@ const AuthPage: React.FC<AuthPageProps> = ({ initialMode = 'login' }) => {
 
             <Button type="submit" className="w-full" disabled={loading}>
               {loading ? (
-                <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                <FaIcon icon="fa-spinner" className="mr-2 fa-spin text-xs" />
               ) : null}
               {mode === 'login' ? 'Sign In' : 'Sign Up'}
             </Button>

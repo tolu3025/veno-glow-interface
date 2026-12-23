@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">
+  <rect width="128" height="128" rx="64" fill="#0F172A"/>
+  <!-- Space Stars -->
+  <circle cx="22" cy="28" r="2.5" fill="#FDE047"/>
+  <circle cx="106" cy="26" r="2.5" fill="#38BDF8"/>
+  <circle cx="104" cy="96" r="2" fill="#FDE047"/>
+  <!-- Helmet Outer Ring -->
+  <circle cx="64" cy="66" r="44" fill="#E2E8F0" stroke="#64748B" stroke-width="4"/>
+  <circle cx="64" cy="66" r="36" fill="#BAE6FD" stroke="#0284C7" stroke-width="3"/>
+  <!-- Floppy Dog Ears -->
+  <ellipse cx="36" cy="66" rx="10" ry="18" transform="rotate(14 36 66)" fill="#92400E" stroke="#451A03" stroke-width="3"/>
+  <ellipse cx="92" cy="66" rx="10" ry="18" transform="rotate(-14 92 66)" fill="#92400E" stroke="#451A03" stroke-width="3"/>
+  <!-- Dog Face -->
+  <circle cx="64" cy="66" r="25" fill="#F59E0B" stroke="#78350F" stroke-width="3.5"/>
+  <ellipse cx="64" cy="76" rx="14" ry="10" fill="#FEF3C7"/>
+  <!-- Big Goofy Eyes -->
+  <circle cx="54" cy="60" r="6" fill="#FFFFFF" stroke="#451A03" stroke-width="2"/>
+  <circle cx="74" cy="60" r="6" fill="#FFFFFF" stroke="#451A03" stroke-width="2"/>
+  <circle cx="55" cy="60" r="3" fill="#0F172A"/>
+  <circle cx="73" cy="60" r="3" fill="#0F172A"/>
+  <!-- Nose + Happy Tongue -->
+  <ellipse cx="64" cy="71" rx="5.5" ry="4" fill="#1E293B"/>
+  <path d="M 59 80 C 59 90, 69 90, 69 80 Z" fill="#FB7185" stroke="#9F1239" stroke-width="2"/>
+  <!-- Helmet Collar -->
+  <rect x="34" y="100" width="60" height="12" rx="6" fill="#EF4444" stroke="#7F1D1D" stroke-width="3"/>
+</svg>

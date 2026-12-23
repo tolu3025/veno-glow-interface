@@ -10,6 +10,7 @@ import { useTheme } from "@/providers/ThemeProvider";
 import { LogOut, LogIn, Moon, Sun, UserCircle, Home, BookOpen, Trophy, Settings, User, LayoutDashboard, FileText, Library, Wifi, Flame } from "lucide-react";
 import { toast } from "sonner";
 import { Avatar, AvatarImage, AvatarFallback } from "@/components/ui/avatar";
+import { resolvePlayerAvatarUrl, resolvePlayerDisplayName } from "@/services/profileIdentityService";
 
 interface MobileMenuProps {
   mainLinks: { name: string; path: string; external?: boolean }[];
@@ -187,18 +188,26 @@ const MobileMenu = ({ mainLinks }: MobileMenuProps) => {
           <div className="border-t py-4">
             {user ? (
               <div className="space-y-2">
-                <div className="flex items-center gap-3 px-4 mb-2">
-                  <Avatar className="h-10 w-10 border">
-                    {user.user_metadata?.avatar_url ? (
-                      <AvatarImage src={user.user_metadata.avatar_url} alt={user.email || ""} />
-                    ) : (
-                      <AvatarFallback>{user.email?.[0]?.toUpperCase() || "U"}</AvatarFallback>
-                    )}
+                <button
+                  type="button"
+                  onClick={() => handleLinkClick('/profile')}
+                  className="flex items-center gap-3 px-4 py-1.5 mb-2 w-full text-left rounded-md hover:bg-accent transition-colors"
+                >
+                  <Avatar className="h-10 w-10 border border-veno-primary/40 shrink-0">
+                    <AvatarImage
+                      src={resolvePlayerAvatarUrl(user)}
+                      alt={resolvePlayerDisplayName(user)}
+                      className="object-cover"
+                    />
+                    <AvatarFallback>
+                      {resolvePlayerDisplayName(user).replace(/^@/, '')[0]?.toUpperCase() || "U"}
+                    </AvatarFallback>
                   </Avatar>
-                  <div className="text-sm text-muted-foreground">
-                    {user.email}
+                  <div className="min-w-0">
+                    <p className="text-sm font-semibold truncate">{resolvePlayerDisplayName(user)}</p>
+                    <p className="text-xs text-muted-foreground truncate">{user.email}</p>
                   </div>
-                </div>
+                </button>
                 <Button
                   variant="ghost"
                   className="justify-start w-full"

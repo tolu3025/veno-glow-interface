@@ -8,7 +8,8 @@ import 'katex/dist/katex.min.css';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
-import { Avatar, AvatarFallback } from '@/components/ui/avatar';
+import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
+import { getDeterministicFunnyAvatar } from '@/data/funnyAvatars';
 import { FaIcon } from '@/components/ui/fa-icon';
 import { CoinService, COIN_REWARDS } from '@/services/coinService';
 import { PrizeRoomService } from '@/services/prizeRoomService';
@@ -262,6 +263,16 @@ export const RoomLeaderboardResults: React.FC<RoomLeaderboardResultsProps> = ({
               className="text-center p-3 sm:p-4 rounded-xl border bg-muted/40 border-slate-400/40"
             >
               <FaIcon icon="fa-medal" className="text-xl text-slate-400 mb-1" />
+              <Avatar className="w-11 h-11 mx-auto my-1 border-2 border-slate-400">
+                <AvatarImage
+                  src={topThree[1].avatar_url || getDeterministicFunnyAvatar(topThree[1].user_id).url}
+                  alt={topThree[1].display_name}
+                  className="object-cover"
+                />
+                <AvatarFallback className="text-xs font-bold">
+                  {topThree[1].display_name.replace(/^@/, '').charAt(0).toUpperCase()}
+                </AvatarFallback>
+              </Avatar>
               <div className="text-xs font-bold text-slate-500 dark:text-slate-300">#2</div>
               <div className="font-bold text-sm truncate mt-1">{topThree[1].display_name}</div>
               <div className="font-mono text-sm font-extrabold text-veno-primary mt-1">
@@ -280,6 +291,16 @@ export const RoomLeaderboardResults: React.FC<RoomLeaderboardResultsProps> = ({
               className="text-center p-4 sm:p-5 rounded-xl border-2 bg-amber-500/10 border-amber-500/60 -mt-3 shadow-sm"
             >
               <FaIcon icon="fa-crown" className="text-2xl text-amber-500 mb-1" />
+              <Avatar className="w-14 h-14 mx-auto my-1 border-2 border-amber-500">
+                <AvatarImage
+                  src={topThree[0].avatar_url || getDeterministicFunnyAvatar(topThree[0].user_id).url}
+                  alt={topThree[0].display_name}
+                  className="object-cover"
+                />
+                <AvatarFallback className="text-sm font-bold">
+                  {topThree[0].display_name.replace(/^@/, '').charAt(0).toUpperCase()}
+                </AvatarFallback>
+              </Avatar>
               <div className="text-xs font-extrabold text-amber-600 dark:text-amber-400">
                 #1 WINNER
               </div>
@@ -303,6 +324,16 @@ export const RoomLeaderboardResults: React.FC<RoomLeaderboardResultsProps> = ({
               className="text-center p-3 sm:p-4 rounded-xl border bg-orange-500/10 border-orange-500/30"
             >
               <FaIcon icon="fa-medal" className="text-xl text-orange-500 mb-1" />
+              <Avatar className="w-11 h-11 mx-auto my-1 border-2 border-orange-500">
+                <AvatarImage
+                  src={topThree[2].avatar_url || getDeterministicFunnyAvatar(topThree[2].user_id).url}
+                  alt={topThree[2].display_name}
+                  className="object-cover"
+                />
+                <AvatarFallback className="text-xs font-bold">
+                  {topThree[2].display_name.replace(/^@/, '').charAt(0).toUpperCase()}
+                </AvatarFallback>
+              </Avatar>
               <div className="text-xs font-bold text-orange-500">#3</div>
               <div className="font-bold text-sm truncate mt-1">{topThree[2].display_name}</div>
               <div className="font-mono text-sm font-extrabold text-veno-primary mt-1">
@@ -352,9 +383,14 @@ export const RoomLeaderboardResults: React.FC<RoomLeaderboardResultsProps> = ({
                   >
                     {index + 1}
                   </div>
-                  <Avatar className="w-8 h-8 shrink-0">
+                  <Avatar className="w-9 h-9 border border-veno-primary/30 shrink-0">
+                    <AvatarImage
+                      src={p.avatar_url || getDeterministicFunnyAvatar(p.user_id).url}
+                      alt={p.display_name}
+                      className="object-cover"
+                    />
                     <AvatarFallback className="bg-veno-primary/20 text-veno-primary text-xs font-bold">
-                      {p.display_name.charAt(0).toUpperCase()}
+                      {p.display_name.replace(/^@/, '').charAt(0).toUpperCase()}
                     </AvatarFallback>
                   </Avatar>
                   <div className="min-w-0">

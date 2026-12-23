@@ -1,10 +1,12 @@
 import { useState, useEffect } from 'react';
 import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/providers/AuthProvider';
+import { resolvePlayerAvatarUrl, resolvePlayerDisplayName } from '@/services/profileIdentityService';
 
 export interface OnlineUser {
   user_id: string;
   username: string;
+  avatar_url?: string;
   online_at: string;
 }
 
@@ -36,6 +38,7 @@ export const useOnlineUsers = () => {
               users.push({
                 user_id: presence.user_id,
                 username: presence.username,
+                avatar_url: presence.avatar_url,
                 online_at: presence.online_at,
               });
             }
@@ -55,7 +58,8 @@ export const useOnlineUsers = () => {
           setIsConnected(true);
           await channel.track({
             user_id: user.id,
-            username: user.email?.split('@')[0] || 'Anonymous',
+            username: resolvePlayerDisplayName(user),
+            avatar_url: resolvePlayerAvatarUrl(user),
             online_at: new Date().toISOString(),
           });
         }

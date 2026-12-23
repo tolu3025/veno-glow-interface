@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">
+  <rect width="128" height="128" rx="64" fill="#FEF3C7"/>
+  <!-- Potato Body -->
+  <ellipse cx="64" cy="72" rx="34" ry="40" fill="#D99B52" stroke="#5C3A1E" stroke-width="4"/>
+  <!-- Potato spots -->
+  <circle cx="44" cy="92" r="3" fill="#B87A35"/>
+  <circle cx="84" cy="86" r="2.5" fill="#B87A35"/>
+  <circle cx="76" cy="100" r="2" fill="#B87A35"/>
+  <!-- Graduation Cap -->
+  <polygon points="64,18 98,32 64,44 30,32" fill="#1E293B" stroke="#0F172A" stroke-width="3"/>
+  <rect x="48" y="34" width="32" height="10" rx="3" fill="#1E293B"/>
+  <line x1="94" y1="33" x2="94" y2="54" stroke="#F59E0B" stroke-width="3"/>
+  <circle cx="94" cy="56" r="4" fill="#F59E0B"/>
+  <!-- Crooked Glasses -->
+  <g transform="rotate(-4 64 64)">
+    <circle cx="50" cy="64" r="12" fill="#FFFFFF" stroke="#1E293B" stroke-width="4"/>
+    <circle cx="78" cy="64" r="12" fill="#FFFFFF" stroke="#1E293B" stroke-width="4"/>
+    <line x1="62" y1="64" x2="66" y2="64" stroke="#1E293B" stroke-width="4"/>
+    <!-- Goofy mismatched pupils -->
+    <circle cx="52" cy="62" r="4.5" fill="#0F172A"/>
+    <circle cx="75" cy="66" r="5.5" fill="#0F172A"/>
+    <circle cx="53.5" cy="60.5" r="1.5" fill="#FFFFFF"/>
+    <circle cx="76.5" cy="64.5" r="1.8" fill="#FFFFFF"/>
+  </g>
+  <!-- Rosy Cheeks -->
+  <ellipse cx="38" cy="77" rx="5" ry="3" fill="#F87171" opacity="0.6"/>
+  <ellipse cx="90" cy="77" rx="5" ry="3" fill="#F87171" opacity="0.6"/>
+  <!-- Big Goofy Smile + Buck Tooth -->
+  <path d="M 48 82 Q 64 98 80 82" fill="#7C2D12" stroke="#5C3A1E" stroke-width="3.5" stroke-linecap="round"/>
+  <rect x="60" y="83" width="8" height="6" rx="1.5" fill="#FFFFFF" stroke="#5C3A1E" stroke-width="1.5"/>
+</svg>

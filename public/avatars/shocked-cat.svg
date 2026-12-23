@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">
+  <rect width="128" height="128" rx="64" fill="#FCE7F3"/>
+  <!-- Cat Ears -->
+  <polygon points="30,54 34,22 56,40" fill="#FB923C" stroke="#9A3412" stroke-width="4" stroke-linejoin="round"/>
+  <polygon points="98,54 94,22 72,40" fill="#FB923C" stroke="#9A3412" stroke-width="4" stroke-linejoin="round"/>
+  <polygon points="36,46 38,30 50,40" fill="#FDA4AF"/>
+  <polygon points="92,46 90,30 78,40" fill="#FDA4AF"/>
+  <!-- Cat Head -->
+  <ellipse cx="64" cy="70" rx="38" ry="34" fill="#FB923C" stroke="#9A3412" stroke-width="4"/>
+  <!-- Forehead Stripes -->
+  <path d="M 56 38 L 56 48 M 64 36 L 64 50 M 72 38 L 72 48" stroke="#C2410C" stroke-width="4" stroke-linecap="round"/>
+  <!-- Huge Shocked Googly Eyes -->
+  <circle cx="48" cy="66" r="13" fill="#FFFFFF" stroke="#9A3412" stroke-width="3.5"/>
+  <circle cx="80" cy="66" r="13" fill="#FFFFFF" stroke="#9A3412" stroke-width="3.5"/>
+  <circle cx="45" cy="64" r="4" fill="#0F172A"/>
+  <circle cx="83" cy="68" r="4" fill="#0F172A"/>
+  <!-- Nose -->
+  <polygon points="64,76 59,82 69,82" fill="#F43F5E"/>
+  <!-- Derpy Mouth + Tongue Out -->
+  <path d="M 54 86 Q 59 90 64 85 Q 69 90 74 86" fill="none" stroke="#9A3412" stroke-width="3" stroke-linecap="round"/>
+  <path d="M 60 88 C 60 99, 68 99, 68 88 Z" fill="#FB7185" stroke="#9A3412" stroke-width="2"/>
+  <!-- Whiskers -->
+  <line x1="20" y1="74" x2="36" y2="76" stroke="#9A3412" stroke-width="2.5" stroke-linecap="round"/>
+  <line x1="20" y1="84" x2="36" y2="82" stroke="#9A3412" stroke-width="2.5" stroke-linecap="round"/>
+  <line x1="108" y1="74" x2="92" y2="76" stroke="#9A3412" stroke-width="2.5" stroke-linecap="round"/>
+  <line x1="108" y1="84" x2="92" y2="82" stroke="#9A3412" stroke-width="2.5" stroke-linecap="round"/>
+</svg>
