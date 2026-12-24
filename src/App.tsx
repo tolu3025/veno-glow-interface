@@ -104,21 +104,8 @@ const queryClient = new QueryClient({
   },
 });
 
-// PWA Root redirect component
+// Unified root component so website and installed app share the exact same experience
 const PWARootRedirect: React.FC = () => {
-  const { isPWA } = usePWA();
-  const { user, isLoading } = useAuth();
-  const location = useLocation();
-
-  // Only redirect from root path in PWA mode
-  if (isPWA && location.pathname === '/') {
-    if (isLoading) return null;
-    if (user) {
-      return <Navigate to="/pwa/home" replace />;
-    }
-    return <Navigate to="/pwa/auth" replace />;
-  }
-
   return <Index />;
 };
 
@@ -191,13 +178,9 @@ const AppRoutes = () => {
       )}
 
       <Routes>
-        {/* PWA Routes */}
-        <Route path="/pwa/auth" element={<PWAAuthPage />} />
-        <Route path="/pwa/home" element={
-          <ProtectedRoute>
-            <PWAHome />
-          </ProtectedRoute>
-        } />
+        {/* Legacy PWA Routes -> redirect to the unified web/app experience */}
+        <Route path="/pwa/auth" element={<Navigate to="/auth" replace />} />
+        <Route path="/pwa/home" element={<Navigate to="/cbt" replace />} />
         
         <Route path="/auth" element={<AuthPage />} />
         <Route path="/signup" element={<AuthPage initialMode="signup" />} />

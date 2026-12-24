@@ -1,370 +1,549 @@
-import React, { useEffect, useState } from "react";
-import { useStreak } from "@/providers/StreakProvider";
-import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
-import { ChevronRight, Calendar, Trophy, Flame, Award, Star, Target, Zap, BookOpen, ArrowLeft, Swords, Users } from "lucide-react";
-import { Button } from "@/components/ui/button";
-import { useNavigate } from "react-router-dom";
-import { StreakCalendar } from "@/components/streak/StreakCalendar";
-import { StreakAchievements } from "@/components/streak/StreakAchievements";
-import { motion } from "framer-motion";
-import { cn } from "@/lib/utils";
-import { useAuth } from "@/providers/AuthProvider";
-import { supabase } from "@/integrations/supabase/client";
+import React, { useCallback, useEffect, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
+import { useStreak } from '@/providers/StreakProvider';
+import { useAuth } from '@/providers/AuthProvider';
+import { supabase } from '@/integrations/supabase/client';
+import { ensureUserProfile, normalizeActivities } from '@/utils/activityHelpers';
+import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
+import { Button } from '@/components/ui/button';
+import { Badge } from '@/components/ui/badge';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { FaIcon } from '@/components/ui/fa-icon';
+import { StreakCalendar, CalendarActivityEntry } from '@/components/streak/StreakCalendar';
+import { StreakAchievements } from '@/components/streak/StreakAchievements';
+import { format } from 'date-fns';
 
-interface ChallengeStats {
-  current_streak: number;
-  highest_streak: number;
-  total_wins: number;
-  total_challenges: number;
+interface LiveAnalyticsState {
+  challengeCurrentStreak: number;
+  challengeBestStreak: number;
+  challengeWins: number;
+  challengeBattles: number;
+  roomsPlayed: number;
+  roomsWon: number;
+  testsCompleted: number;
+  averageTestScore: number;
+  dbPoints: number;
+  activityByDate: Record<string, CalendarActivityEntry>;
 }
 
-const StreakAnalyticsPage = () => {
+const INITIAL_ANALYTICS: LiveAnalyticsState = {
+  challengeCurrentStreak: 0,
+  challengeBestStreak: 0,
+  challengeWins: 0,
+  challengeBattles: 0,
+  roomsPlayed: 0,
+  roomsWon: 0,
+  testsCompleted: 0,
+  averageTestScore: 0,
+  dbPoints: 0,
+  activityByDate: {},
+};
+
+const StreakAnalyticsPage: React.FC = () => {
   const { streak, getStreakMessage } = useStreak();
   const { user } = useAuth();
   const navigate = useNavigate();
-  const [challengeStats, setChallengeStats] = useState<ChallengeStats | null>(null);
-  
-  const fetchStats = async () => {
-    if (user) {
-      const { data } = await supabase
-        .from('user_challenge_stats')
-        .select('*')
-        .eq('user_id', user.id)
-        .single();
-      if (data) setChallengeStats(data);
-    }
-  };
+
+  const [analytics, setAnalytics] = useState<LiveAnalyticsState>(INITIAL_ANALYTICS);
+  const [isLoading, setIsLoading] = useState(true);
+  const [isRefreshing, setIsRefreshing] = useState(false);
+
+  const loadLiveAnalytics = useCallback(
+    async (silent = false) => {
+      if (!user?.id) {
+        setIsLoading(false);
+        return;
+      }
+
+      if (silent) {
+        setIsRefreshing(true);
+      } else {
+        setIsLoading(true);
+      }
+
+      try {
+        const [
+          challengeStatsRes,
+          roomParticipantsRes,
+          testAttemptsRes,
+          userProfileData,
+        ] = await Promise.all([
+          supabase
+            .from('user_challenge_stats')
+            .select('current_streak, highest_streak, total_wins, total_challenges')
+            .eq('user_id', user.id)
+            .maybeSingle(),
+          (supabase as any)
+            .from('challenge_room_participants')
+            .select('room_id, rank, finished, joined_at, finished_at')
+            .eq('user_id', user.id),
+          supabase
+            .from('test_attempts')
+            .select('score, total_questions, created_at')
+            .eq('user_id', user.id),
+          ensureUserProfile(user.id, user.email),
+        ]);
+
+        const cs = challengeStatsRes.data;
+        const roomRows: any[] = Array.isArray(roomParticipantsRes.data)
+          ? roomParticipantsRes.data
+          : [];
+        const attemptRows: any[] = Array.isArray(testAttemptsRes.data)
+          ? testAttemptsRes.data
+          : [];
+
+        const validAttempts = attemptRows.filter((a) => (a.total_questions || 0) > 0);
+        const testsCompleted = validAttempts.length;
+        const averageTestScore =
+          testsCompleted > 0
+            ? Math.round(
+                validAttempts.reduce(
+                  (sum, a) => sum + (Number(a.score || 0) / Number(a.total_questions || 1)) * 100,
+                  0
+                ) / testsCompleted
+              )
+            : 0;
+
+        const roomsPlayed = roomRows.length;
+        const roomsWon = roomRows.filter((r) => r.rank === 1 && r.finished).length;
+
+        // Combine legacy 1v1 challenge stats with live multiplayer room records
+        const totalBattles = Math.max(cs?.total_challenges || 0, roomsPlayed);
+        const totalWins = Math.max(cs?.total_wins || 0, roomsWon);
+
+        // Build real 30-day activity calendar map from tests, challenge rooms, and profile activities
+        const activityMap: Record<string, CalendarActivityEntry> = {};
+        const addEntry = (iso: string | null | undefined, kind: 'tests' | 'challenges') => {
+          if (!iso) return;
+          try {
+            const key = format(new Date(iso), 'yyyy-MM-dd');
+            if (!activityMap[key]) {
+              activityMap[key] = { tests: 0, challenges: 0, total: 0 };
+            }
+            activityMap[key][kind] += 1;
+            activityMap[key].total += 1;
+          } catch {
+            // Ignore malformed date
+          }
+        };
+
+        validAttempts.forEach((a) => addEntry(a.created_at, 'tests'));
+        roomRows.forEach((r) => addEntry(r.finished_at || r.joined_at, 'challenges'));
+
+        const activities = normalizeActivities(userProfileData?.activities);
+        activities.forEach((act) => {
+          if (act.timestamp) {
+            const key = format(new Date(act.timestamp), 'yyyy-MM-dd');
+            if (!activityMap[key]) {
+              activityMap[key] = { tests: 0, challenges: 0, total: 0 };
+            }
+            if (activityMap[key].total === 0) {
+              activityMap[key].total = 1;
+            }
+          }
+        });
+
+        setAnalytics({
+          challengeCurrentStreak: cs?.current_streak || 0,
+          challengeBestStreak: cs?.highest_streak || 0,
+          challengeWins: totalWins,
+          challengeBattles: totalBattles,
+          roomsPlayed,
+          roomsWon,
+          testsCompleted,
+          averageTestScore,
+          dbPoints: Number(userProfileData?.points || 0),
+          activityByDate: activityMap,
+        });
+      } catch (err) {
+        console.error('Failed to load live streak analytics:', err);
+      } finally {
+        setIsLoading(false);
+        setIsRefreshing(false);
+      }
+    },
+    [user?.id, user?.email]
+  );
 
   useEffect(() => {
-    fetchStats();
+    loadLiveAnalytics(false);
 
-    // Real-time subscription for updates
-    if (user) {
-      const channel = supabase
-        .channel('analytics-stats-updates')
-        .on(
-          'postgres_changes',
-          {
-            event: '*',
-            schema: 'public',
-            table: 'user_challenge_stats',
-            filter: `user_id=eq.${user.id}`
-          },
-          () => {
-            fetchStats();
-          }
-        )
-        .subscribe();
+    if (!user?.id) return;
 
-      return () => {
-        supabase.removeChannel(channel);
-      };
+    const channel = supabase
+      .channel(`streak-analytics-live-${user.id}`)
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'user_challenge_stats', filter: `user_id=eq.${user.id}` },
+        () => loadLiveAnalytics(true)
+      )
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'challenge_room_participants', filter: `user_id=eq.${user.id}` },
+        () => loadLiveAnalytics(true)
+      )
+      .on(
+        'postgres_changes',
+        { event: 'INSERT', schema: 'public', table: 'test_attempts', filter: `user_id=eq.${user.id}` },
+        () => loadLiveAnalytics(true)
+      )
+      .subscribe();
+
+    return () => {
+      supabase.removeChannel(channel);
+    };
+  }, [user?.id, loadLiveAnalytics]);
+
+  const totalPoints = Math.max(streak.points || 0, analytics.dbPoints || 0);
+  const winRate =
+    analytics.challengeBattles > 0
+      ? Math.round((analytics.challengeWins / analytics.challengeBattles) * 100)
+      : 0;
+
+  const nextCertLevel = [50, 100, 200, 500, 1000].find((lvl) => lvl > totalPoints) || 1000;
+  const prevCertLevel =
+    [0, 50, 100, 200, 500].find((_, i, arr) => (arr[i + 1] ?? 1000) > totalPoints) || 0;
+  const milestonePct = Math.min(
+    100,
+    Math.max(0, Math.round(((totalPoints - prevCertLevel) / Math.max(1, nextCertLevel - prevCertLevel)) * 100))
+  );
+  const nextMilestoneName =
+    nextCertLevel === 50
+      ? 'Basic Scholar'
+      : nextCertLevel === 100
+        ? 'Rising Star'
+        : nextCertLevel === 200
+          ? 'Knowledge Seeker'
+          : nextCertLevel === 500
+            ? 'Expert Mind'
+            : 'Grand Master';
+
+  const tierInfo = (() => {
+    const s = analytics.challengeCurrentStreak;
+    if (s >= 30) return { tier: 'Legendary', badgeBg: 'bg-purple-600', icon: 'fa-crown' };
+    if (s >= 14) return { tier: 'Epic', badgeBg: 'bg-blue-600', icon: 'fa-gem' };
+    if (s >= 7) return { tier: 'Rare', badgeBg: 'bg-amber-600', icon: 'fa-bolt' };
+    if (s >= 3) return { tier: 'Rising', badgeBg: 'bg-orange-600', icon: 'fa-fire' };
+    return { tier: 'Starter', badgeBg: 'bg-veno-primary', icon: 'fa-star' };
+  })();
+
+  const handleBack = () => {
+    if (window.history.length > 1) {
+      navigate(-1);
+    } else {
+      navigate('/cbt');
     }
-  }, [user]);
-  
-  const today = new Date().toISOString().split('T')[0];
-  const hasQuizToday = streak.lastActivity === today;
-  
-  // Calculate percentage to next unlock
-  const nextCertLevel = [50, 100, 200, 500, 1000].find(level => level > streak.points) || 1000;
-  const prevCertLevel = [0, 50, 100, 200, 500].find((_, i, arr) => arr[i + 1] > streak.points) || 0;
-  const progressPercentage = ((streak.points - prevCertLevel) / (nextCertLevel - prevCertLevel)) * 100;
-
-  // Challenge Streak tier calculation (based on challenge wins)
-  const getStreakTier = () => {
-    const challengeStreak = challengeStats?.current_streak || 0;
-    if (challengeStreak >= 30) return { tier: "Legendary", color: "from-purple-500 via-pink-500 to-red-500", emoji: "👑" };
-    if (challengeStreak >= 14) return { tier: "Epic", color: "from-blue-500 via-cyan-400 to-teal-500", emoji: "💎" };
-    if (challengeStreak >= 7) return { tier: "Rare", color: "from-orange-500 via-amber-500 to-yellow-500", emoji: "⚡" };
-    if (challengeStreak >= 3) return { tier: "Common", color: "from-orange-600 to-red-500", emoji: "🔥" };
-    return { tier: "Starter", color: "from-orange-400 to-orange-600", emoji: "✨" };
-  };
-  
-  const tierInfo = getStreakTier();
-
-  // Next milestone information
-  const nextMilestone = {
-    points: nextCertLevel,
-    name: nextCertLevel === 50 ? "Basic Certification" :
-          nextCertLevel === 100 ? "Intermediate Certification" :
-          nextCertLevel === 200 ? "Advanced Certification" :
-          nextCertLevel === 500 ? "Expert Certification" : "Master Certification"
   };
 
-  const containerVariants = {
-    hidden: { opacity: 0 },
-    visible: { opacity: 1, transition: { staggerChildren: 0.1 } }
-  };
-
-  const itemVariants = {
-    hidden: { opacity: 0, y: 20 },
-    visible: { opacity: 1, y: 0 }
-  };
-  
   return (
-    <div className="min-h-screen bg-gradient-to-br from-background via-background to-muted/30">
-      {/* Mobile Header */}
-      <div className="sticky top-0 z-50 bg-background/95 backdrop-blur-md border-b md:hidden">
-        <div className="flex items-center justify-between px-4 py-3">
-          <Button variant="ghost" size="icon" onClick={() => navigate(-1)}>
-            <ArrowLeft className="h-5 w-5" />
-          </Button>
-          <div className="flex items-center gap-2">
-            <Flame className="h-5 w-5 text-orange-500" />
-            <span className="font-bold">Streak Analytics</span>
+    <div className="min-h-screen bg-background pb-10">
+      <div className="max-w-4xl mx-auto px-3 sm:px-4 py-4 sm:py-6 space-y-5">
+        {/* Top Action Bar (Works cleanly inside MainLayout on both mobile & desktop) */}
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={handleBack}
+              className="shrink-0"
+            >
+              <FaIcon icon="fa-arrow-left" className="mr-1.5 text-xs" />
+              Back
+            </Button>
+            <div className="min-w-0">
+              <h1 className="text-xl sm:text-2xl font-bold flex items-center gap-2 truncate">
+                <FaIcon icon="fa-fire" className="text-orange-500 shrink-0" />
+                <span className="truncate">Streak Analytics</span>
+              </h1>
+              <p className="text-xs sm:text-sm text-muted-foreground truncate">
+                Live challenge wins, study streak &amp; milestones
+              </p>
+            </div>
           </div>
-          <div className="w-10" /> {/* Spacer for alignment */}
+
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={() => loadLiveAnalytics(true)}
+            disabled={isRefreshing || isLoading}
+            className="shrink-0"
+          >
+            <FaIcon
+              icon="fa-rotate"
+              className={`mr-1.5 text-xs ${isRefreshing ? 'fa-spin' : ''}`}
+            />
+            Refresh
+          </Button>
         </div>
-      </div>
-      
-      <div className="container py-4 sm:py-6 px-3 sm:px-4 max-w-4xl">
-        {/* Desktop Header - hidden on mobile */}
-        <motion.div 
-          initial={{ opacity: 0, y: -20 }}
-          animate={{ opacity: 1, y: 0 }}
-          className="hidden md:flex flex-col md:flex-row justify-between items-start md:items-center mb-6 md:mb-8"
-        >
-          <div>
-            <h1 className="text-2xl md:text-3xl font-bold tracking-tight bg-gradient-to-r from-orange-500 to-amber-500 bg-clip-text text-transparent">
-              Streak Analytics
-            </h1>
-            <p className="text-sm md:text-base text-muted-foreground mt-1">Track your learning progress and achievements</p>
-          </div>
-          <Button variant="outline" onClick={() => navigate(-1)} className="mt-4 md:mt-0">
-            <ChevronRight className="mr-2 h-4 w-4 rotate-180" />
-            Back
-          </Button>
-        </motion.div>
-        
-        <motion.div 
-          variants={containerVariants}
-          initial="hidden"
-          animate="visible"
-          className="grid gap-4 sm:gap-6 grid-cols-1 md:grid-cols-2"
-        >
-          {/* Main Streak Card - Snapchat Style */}
-          <motion.div variants={itemVariants} className="col-span-1 md:col-span-2">
-            <Card className="overflow-hidden border-0 bg-gradient-to-br from-slate-900 via-slate-800 to-slate-900">
-              {/* Animated background glow */}
-              <div className={cn(
-                "absolute inset-0 opacity-20",
-                "bg-gradient-to-r", tierInfo.color,
-                "blur-3xl"
-              )} />
-              
-              <CardContent className="relative p-4 sm:p-6 md:p-8">
-                <div className="flex flex-col items-center gap-4 sm:gap-6 md:gap-8 lg:flex-row">
-                  {/* Main Streak Circle */}
-                  <motion.div
-                    animate={{ 
-                      boxShadow: [
-                        "0 0 30px rgba(251,146,60,0.3)",
-                        "0 0 60px rgba(251,146,60,0.5)",
-                        "0 0 30px rgba(251,146,60,0.3)"
-                      ]
-                    }}
-                    transition={{ duration: 2, repeat: Infinity }}
-                    className={cn(
-                      "relative flex flex-col items-center justify-center shrink-0",
-                      "w-28 h-28 sm:w-36 sm:h-36 md:w-40 md:h-40 rounded-full",
-                      "bg-gradient-to-br", tierInfo.color
-                    )}
-                  >
-                    <div className="absolute inset-1.5 sm:inset-2 rounded-full bg-slate-900/90 flex flex-col items-center justify-center">
-                      <motion.div
-                        animate={{ scale: [1, 1.2, 1], rotate: [0, -5, 5, 0] }}
-                        transition={{ duration: 1.5, repeat: Infinity }}
-                      >
-                        <Flame className="h-6 w-6 sm:h-8 sm:w-8 md:h-10 md:w-10 text-orange-500 mb-0.5 sm:mb-1 drop-shadow-[0_0_15px_rgba(249,115,22,0.8)]" />
-                      </motion.div>
-                      <span className="text-3xl sm:text-4xl md:text-5xl font-black text-white tabular-nums">
-                        {challengeStats?.current_streak || 0}
-                      </span>
-                      <span className="text-[10px] sm:text-xs text-white/60 font-semibold uppercase tracking-wider">
-                        Win Streak
-                      </span>
+
+        {/* Hero Live Streak Summary Card (Flat, No Gradients, Zero Blocking Overlays) */}
+        <Card className="border-2 border-veno-primary/30 bg-card">
+          <CardContent className="p-4 sm:p-6">
+            <div className="flex flex-col lg:flex-row items-center gap-5 sm:gap-6">
+              {/* Win Streak Ring */}
+              <div className="w-32 h-32 sm:w-36 sm:h-36 rounded-full border-8 border-orange-500 bg-muted/40 flex flex-col items-center justify-center shrink-0">
+                <FaIcon icon="fa-fire" className="text-2xl sm:text-3xl text-orange-500 mb-1" />
+                <span className="text-3xl sm:text-4xl font-black tabular-nums text-foreground">
+                  {analytics.challengeCurrentStreak}
+                </span>
+                <span className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
+                  Win Streak
+                </span>
+              </div>
+
+              {/* Live Metrics + Quick Actions */}
+              <div className="flex-1 w-full text-center lg:text-left space-y-4">
+                <div className="flex flex-wrap items-center justify-center lg:justify-start gap-2">
+                  <Badge className={`${tierInfo.badgeBg} text-white gap-1.5 px-2.5 py-0.5`}>
+                    <FaIcon icon={tierInfo.icon} className="text-[11px]" />
+                    {tierInfo.tier} Tier
+                  </Badge>
+                  <Badge variant="outline" className="gap-1.5 font-mono">
+                    <FaIcon icon="fa-calendar-check" className="text-veno-primary text-[11px]" />
+                    {streak.currentStreak} Day Study Streak
+                  </Badge>
+                  <Badge variant="secondary" className="gap-1.5 font-mono">
+                    <FaIcon icon="fa-star" className="text-amber-500 text-[11px]" />
+                    {totalPoints} pts
+                  </Badge>
+                </div>
+
+                <p className="text-sm sm:text-base text-muted-foreground">{getStreakMessage()}</p>
+
+                {/* Responsive 4-stat grid */}
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                  <div className="bg-muted/50 border border-border rounded-xl p-3 text-center">
+                    <FaIcon icon="fa-trophy" className="text-amber-500 text-base mb-1" />
+                    <div className="text-lg sm:text-xl font-bold tabular-nums">
+                      {analytics.challengeWins}
                     </div>
-                    
-                    {/* Progress ring */}
-                    <svg className="absolute inset-0 w-full h-full -rotate-90">
-                      <circle cx="50%" cy="50%" r="47%" fill="none" stroke="rgba(255,255,255,0.1)" strokeWidth="6" />
-                      <motion.circle
-                        cx="50%"
-                        cy="50%"
-                        r="47%"
-                        fill="none"
-                        stroke="url(#analyticsGradient)"
-                        strokeWidth="6"
-                        strokeLinecap="round"
-                        strokeDasharray={`${Math.min(((challengeStats?.current_streak || 0) / 30) * 100, 100) * 2.95} 300`}
-                        initial={{ strokeDashoffset: 300 }}
-                        animate={{ strokeDashoffset: 0 }}
-                        transition={{ duration: 1.5, ease: "easeOut" }}
-                      />
-                      <defs>
-                        <linearGradient id="analyticsGradient" x1="0%" y1="0%" x2="100%" y2="100%">
-                          <stop offset="0%" stopColor="#f97316" />
-                          <stop offset="50%" stopColor="#eab308" />
-                          <stop offset="100%" stopColor="#ef4444" />
-                        </linearGradient>
-                      </defs>
-                    </svg>
-                  </motion.div>
-                  
-                  {/* Stats and Info */}
-                  <div className="flex-1 text-center lg:text-left w-full">
-                    <div className="flex items-center justify-center lg:justify-start gap-2 mb-2 sm:mb-3">
-                      <span className="text-xl sm:text-2xl">{tierInfo.emoji}</span>
-                      <span className={cn(
-                        "font-bold text-lg sm:text-xl bg-gradient-to-r bg-clip-text text-transparent",
-                        tierInfo.color
-                      )}>
-                        {tierInfo.tier} Tier
-                      </span>
+                    <div className="text-[11px] text-muted-foreground uppercase">Wins</div>
+                  </div>
+
+                  <div className="bg-muted/50 border border-border rounded-xl p-3 text-center">
+                    <FaIcon icon="fa-gamepad" className="text-blue-500 text-base mb-1" />
+                    <div className="text-lg sm:text-xl font-bold tabular-nums">
+                      {analytics.challengeBattles}
                     </div>
-                    
-                    <p className="text-white/80 text-sm sm:text-base md:text-lg mb-3 sm:mb-4">{getStreakMessage()}</p>
-                    
-                    {/* Quick Stats */}
-                    <div className="grid grid-cols-4 gap-2 sm:gap-3 md:gap-4">
-                      <div className="bg-white/5 rounded-lg sm:rounded-xl p-2 sm:p-3 text-center">
-                        <Trophy className="h-4 w-4 sm:h-5 sm:w-5 text-yellow-500 mx-auto mb-0.5 sm:mb-1" />
-                        <div className="text-base sm:text-lg md:text-xl font-bold text-white">{challengeStats?.total_wins || 0}</div>
-                        <div className="text-[8px] sm:text-[10px] text-white/50 uppercase">Wins</div>
-                      </div>
-                      <div className="bg-white/5 rounded-lg sm:rounded-xl p-2 sm:p-3 text-center">
-                        <Swords className="h-4 w-4 sm:h-5 sm:w-5 text-blue-400 mx-auto mb-0.5 sm:mb-1" />
-                        <div className="text-base sm:text-lg md:text-xl font-bold text-white">{challengeStats?.total_challenges || 0}</div>
-                        <div className="text-[8px] sm:text-[10px] text-white/50 uppercase">Battles</div>
-                      </div>
-                      <div className="bg-white/5 rounded-lg sm:rounded-xl p-2 sm:p-3 text-center">
-                        <Award className="h-4 w-4 sm:h-5 sm:w-5 text-purple-400 mx-auto mb-0.5 sm:mb-1" />
-                        <div className="text-base sm:text-lg md:text-xl font-bold text-white">{challengeStats?.highest_streak || 0}</div>
-                        <div className="text-[8px] sm:text-[10px] text-white/50 uppercase">Best</div>
-                      </div>
-                      <div className="bg-white/5 rounded-lg sm:rounded-xl p-2 sm:p-3 text-center">
-                        <Target className="h-4 w-4 sm:h-5 sm:w-5 text-green-400 mx-auto mb-0.5 sm:mb-1" />
-                        <div className="text-base sm:text-lg md:text-xl font-bold text-white">
-                          {challengeStats?.total_challenges ? Math.round((challengeStats.total_wins / challengeStats.total_challenges) * 100) : 0}%
-                        </div>
-                        <div className="text-[8px] sm:text-[10px] text-white/50 uppercase">Win Rate</div>
-                      </div>
+                    <div className="text-[11px] text-muted-foreground uppercase">Battles</div>
+                  </div>
+
+                  <div className="bg-muted/50 border border-border rounded-xl p-3 text-center">
+                    <FaIcon icon="fa-book-open" className="text-veno-primary text-base mb-1" />
+                    <div className="text-lg sm:text-xl font-bold tabular-nums">
+                      {analytics.testsCompleted}
                     </div>
-                    
-                    {/* Challenge CTA */}
-                    <div className="mt-3 sm:mt-4 p-2 sm:p-3 rounded-lg sm:rounded-xl text-center bg-veno-primary/20 border border-veno-primary/30">
-                      <Button 
-                        onClick={() => navigate('/cbt/streak-challenge')}
-                        className="bg-gradient-to-r from-orange-500 to-red-500 hover:from-orange-600 hover:to-red-600 text-white"
-                      >
-                        <Swords className="h-4 w-4 mr-2" />
-                        Start a Challenge
-                      </Button>
-                    </div>
+                    <div className="text-[11px] text-muted-foreground uppercase">CBT Tests</div>
+                  </div>
+
+                  <div className="bg-muted/50 border border-border rounded-xl p-3 text-center">
+                    <FaIcon icon="fa-bullseye" className="text-emerald-600 text-base mb-1" />
+                    <div className="text-lg sm:text-xl font-bold tabular-nums">{winRate}%</div>
+                    <div className="text-[11px] text-muted-foreground uppercase">Win Rate</div>
                   </div>
                 </div>
-              </CardContent>
-            </Card>
-          </motion.div>
-          
-          {/* Calendar Card */}
-          <motion.div variants={itemVariants} className="col-span-1">
-            <Card className="h-full">
-              <CardHeader className="p-4 sm:p-6">
-                <CardTitle className="flex items-center gap-2">
-                  <div className="p-2 rounded-lg bg-indigo-100 dark:bg-indigo-900/30">
-                    <Calendar className="h-5 w-5 text-indigo-500" />
-                  </div>
-                  Streak Calendar
-                </CardTitle>
-                <CardDescription>Your activity in the last 30 days</CardDescription>
-              </CardHeader>
-              <CardContent>
-                <StreakCalendar />
-              </CardContent>
-            </Card>
-          </motion.div>
-          
-          {/* Next Milestone Card */}
-          <motion.div variants={itemVariants} className="col-span-1">
-            <Card className="h-full overflow-hidden">
-              <CardHeader className="p-4 sm:p-6">
-                <CardTitle className="flex items-center gap-2 text-base sm:text-lg">
-                  <div className="p-1.5 sm:p-2 rounded-lg bg-amber-100 dark:bg-amber-900/30">
-                    <Trophy className="h-4 w-4 sm:h-5 sm:w-5 text-amber-500" />
-                  </div>
-                  Challenge Stats
-                </CardTitle>
-                <CardDescription className="text-xs sm:text-sm">
-                  Your PvP battle performance
-                </CardDescription>
-              </CardHeader>
-              <CardContent className="p-4 sm:p-6 pt-0 sm:pt-0">
-                <div className="space-y-3 sm:space-y-4">
-                  {/* Win Rate Progress */}
-                  <div className="relative h-3 sm:h-4 bg-muted rounded-full overflow-hidden">
-                    <motion.div
-                      initial={{ width: 0 }}
-                      animate={{ width: `${challengeStats?.total_challenges ? Math.round((challengeStats.total_wins / challengeStats.total_challenges) * 100) : 0}%` }}
-                      transition={{ duration: 1, ease: "easeOut" }}
-                      className="absolute inset-y-0 left-0 bg-gradient-to-r from-veno-primary to-emerald-500 rounded-full"
-                    />
-                    <div className="absolute inset-0 flex items-center justify-center">
-                      <span className="text-[10px] sm:text-xs font-bold text-foreground/80">
-                        {challengeStats?.total_challenges ? Math.round((challengeStats.total_wins / challengeStats.total_challenges) * 100) : 0}% Win Rate
-                      </span>
-                    </div>
-                  </div>
-                  
-                  <div className="flex justify-between text-xs sm:text-sm">
-                    <span className="text-muted-foreground">{challengeStats?.total_wins || 0} wins</span>
-                    <span className="font-semibold text-veno-primary">{challengeStats?.total_challenges || 0} battles</span>
-                  </div>
-                  
-                  {/* Best Streak Preview */}
-                  <div className="bg-gradient-to-r from-orange-50 to-red-50 dark:from-orange-950/30 dark:to-red-950/30 rounded-lg sm:rounded-xl p-3 sm:p-4 text-center">
-                    <Flame className="h-6 w-6 sm:h-8 sm:w-8 text-orange-500 mx-auto mb-1.5 sm:mb-2" />
-                    <p className="font-semibold text-xs sm:text-sm">Best Win Streak: {challengeStats?.highest_streak || 0}</p>
-                    <p className="text-[10px] sm:text-xs text-muted-foreground mt-0.5 sm:mt-1">
-                      Keep winning to beat your record!
-                    </p>
-                  </div>
-                  
-                  <Button 
+
+                {/* Fully Responsive Working Action Buttons */}
+                <div className="flex flex-wrap justify-center lg:justify-start gap-2 pt-1">
+                  <Button
                     type="button"
-                    className="w-full bg-gradient-to-r from-orange-500 to-red-500 hover:from-orange-600 hover:to-red-600 text-white text-sm cursor-pointer" 
-                    onClick={(e) => {
-                      e.preventDefault();
-                      e.stopPropagation();
-                      navigate('/cbt/streak-challenge');
-                    }}
+                    onClick={() => navigate('/cbt/streak-challenge')}
+                    className="bg-orange-600 hover:bg-orange-700 text-white font-semibold"
                   >
-                    <Swords className="h-4 w-4 mr-2" />
-                    Challenge Someone
+                    <FaIcon icon="fa-bolt" className="mr-1.5 text-xs" />
+                    Start a Challenge
+                  </Button>
+                  <Button
+                    type="button"
+                    onClick={() => navigate('/cbt')}
+                    className="bg-veno-primary hover:bg-veno-primary/90 text-white font-semibold"
+                  >
+                    <FaIcon icon="fa-pen-to-square" className="mr-1.5 text-xs" />
+                    Take CBT Test
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={() => navigate('/cbt/streak-leaderboard')}
+                  >
+                    <FaIcon icon="fa-ranking-star" className="mr-1.5 text-xs" />
+                    Leaderboard
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={() => navigate('/cbt/analytics')}
+                  >
+                    <FaIcon icon="fa-chart-line" className="mr-1.5 text-xs" />
+                    CBT Analytics
                   </Button>
                 </div>
-              </CardContent>
-            </Card>
-          </motion.div>
-          
-          {/* Achievements Card */}
-          <motion.div variants={itemVariants} className="col-span-1 md:col-span-2">
-            <Card>
-              <CardHeader className="p-4 sm:p-6">
-                <CardTitle className="flex items-center gap-2 text-base sm:text-lg">
-                  <div className="p-1.5 sm:p-2 rounded-lg bg-purple-100 dark:bg-purple-900/30">
-                    <Award className="h-4 w-4 sm:h-5 sm:w-5 text-purple-500" />
+              </div>
+            </div>
+          </CardContent>
+        </Card>
+
+        {/* Responsive Tabs for Performance, Calendar, and Achievements */}
+        <Tabs defaultValue="overview" className="w-full">
+          <TabsList className="grid w-full grid-cols-3 h-auto p-1">
+            <TabsTrigger value="overview" className="py-2 text-xs sm:text-sm gap-1.5">
+              <FaIcon icon="fa-chart-simple" className="text-xs" />
+              <span>Overview</span>
+            </TabsTrigger>
+            <TabsTrigger value="calendar" className="py-2 text-xs sm:text-sm gap-1.5">
+              <FaIcon icon="fa-calendar-days" className="text-xs" />
+              <span>30-Day Log</span>
+            </TabsTrigger>
+            <TabsTrigger value="achievements" className="py-2 text-xs sm:text-sm gap-1.5">
+              <FaIcon icon="fa-award" className="text-xs" />
+              <span>Milestones</span>
+            </TabsTrigger>
+          </TabsList>
+
+          {/* Overview Tab */}
+          <TabsContent value="overview" className="mt-4">
+            <div className="grid gap-4 grid-cols-1 md:grid-cols-2">
+              {/* Challenge Performance */}
+              <Card>
+                <CardHeader className="pb-3">
+                  <CardTitle className="text-base flex items-center gap-2">
+                    <FaIcon icon="fa-trophy" className="text-amber-500" />
+                    <span>Challenge Performance</span>
+                  </CardTitle>
+                  <CardDescription className="text-xs">
+                    Live open rooms &amp; 1v1 challenge battle record
+                  </CardDescription>
+                </CardHeader>
+                <CardContent className="space-y-4">
+                  <div className="space-y-1.5">
+                    <div className="flex justify-between text-xs font-medium">
+                      <span className="text-muted-foreground">Win Rate</span>
+                      <span className="font-mono font-bold text-veno-primary">{winRate}%</span>
+                    </div>
+                    <div className="h-3 bg-muted rounded-full overflow-hidden">
+                      <div
+                        className="h-full bg-veno-primary rounded-full transition-all duration-500"
+                        style={{ width: `${winRate}%` }}
+                      />
+                    </div>
                   </div>
-                  Your Achievements
+
+                  <div className="grid grid-cols-3 gap-2 text-center">
+                    <div className="p-2.5 rounded-lg bg-muted/40 border border-border">
+                      <p className="text-base font-bold tabular-nums">{analytics.challengeBestStreak}</p>
+                      <p className="text-[11px] text-muted-foreground">Best Streak</p>
+                    </div>
+                    <div className="p-2.5 rounded-lg bg-muted/40 border border-border">
+                      <p className="text-base font-bold tabular-nums">{analytics.roomsPlayed}</p>
+                      <p className="text-[11px] text-muted-foreground">Open Rooms</p>
+                    </div>
+                    <div className="p-2.5 rounded-lg bg-muted/40 border border-border">
+                      <p className="text-base font-bold tabular-nums">{analytics.averageTestScore}%</p>
+                      <p className="text-[11px] text-muted-foreground">CBT Avg</p>
+                    </div>
+                  </div>
+
+                  <Button
+                    type="button"
+                    onClick={() => navigate('/cbt/streak-challenge')}
+                    className="w-full bg-orange-600 hover:bg-orange-700 text-white font-semibold"
+                  >
+                    <FaIcon icon="fa-gamepad" className="mr-2 text-xs" />
+                    Join or Host an Open Room
+                  </Button>
+                </CardContent>
+              </Card>
+
+              {/* Next Milestone Progress */}
+              <Card>
+                <CardHeader className="pb-3">
+                  <CardTitle className="text-base flex items-center gap-2">
+                    <FaIcon icon="fa-medal" className="text-purple-500" />
+                    <span>Next Milestone: {nextMilestoneName}</span>
+                  </CardTitle>
+                  <CardDescription className="text-xs">
+                    Earn {Math.max(0, nextCertLevel - totalPoints)} more points to unlock
+                  </CardDescription>
+                </CardHeader>
+                <CardContent className="space-y-4">
+                  <div className="space-y-1.5">
+                    <div className="flex justify-between text-xs font-medium">
+                      <span className="text-muted-foreground">Progress</span>
+                      <span className="font-mono font-bold text-foreground">
+                        {totalPoints} / {nextCertLevel} pts ({milestonePct}%)
+                      </span>
+                    </div>
+                    <div className="h-3 bg-muted rounded-full overflow-hidden">
+                      <div
+                        className="h-full bg-purple-600 rounded-full transition-all duration-500"
+                        style={{ width: `${milestonePct}%` }}
+                      />
+                    </div>
+                  </div>
+
+                  <div className="p-3 rounded-lg bg-muted/40 border border-border text-xs text-muted-foreground space-y-1">
+                    <p className="font-semibold text-foreground flex items-center gap-1.5">
+                      <FaIcon icon="fa-circle-info" className="text-veno-primary" />
+                      Live Progress Sync
+                    </p>
+                    <p>
+                      Every CBT test, JAMB session, and Challenge Room you finish automatically
+                      updates your calendar, streak points, and unlockable certificates.
+                    </p>
+                  </div>
+
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={() => navigate('/cbt/practice')}
+                    className="w-full font-semibold"
+                  >
+                    <FaIcon icon="fa-book-open" className="mr-2 text-xs text-veno-primary" />
+                    Practice Now to Earn Points
+                  </Button>
+                </CardContent>
+              </Card>
+            </div>
+          </TabsContent>
+
+          {/* 30-Day Activity Calendar Tab */}
+          <TabsContent value="calendar" className="mt-4">
+            <Card>
+              <CardHeader className="pb-3">
+                <CardTitle className="text-base flex items-center gap-2">
+                  <FaIcon icon="fa-calendar-days" className="text-veno-primary" />
+                  <span>30-Day Activity Calendar</span>
                 </CardTitle>
-                <CardDescription className="text-xs sm:text-sm">Certifications and milestones you've earned</CardDescription>
+                <CardDescription className="text-xs">
+                  Real tests and challenge rooms logged across the last 30 days
+                </CardDescription>
               </CardHeader>
-              <CardContent className="p-4 sm:p-6 pt-0 sm:pt-0">
-                <StreakAchievements />
+              <CardContent>
+                <StreakCalendar activityByDate={analytics.activityByDate} />
               </CardContent>
             </Card>
-          </motion.div>
-        </motion.div>
+          </TabsContent>
+
+          {/* Achievements / Milestones Tab */}
+          <TabsContent value="achievements" className="mt-4">
+            <Card>
+              <CardHeader className="pb-3">
+                <CardTitle className="text-base flex items-center gap-2">
+                  <FaIcon icon="fa-award" className="text-amber-500" />
+                  <span>Your Achievements &amp; Milestones</span>
+                </CardTitle>
+                <CardDescription className="text-xs">
+                  Track your points and jump right into earning your next badge
+                </CardDescription>
+              </CardHeader>
+              <CardContent>
+                <StreakAchievements livePoints={totalPoints} />
+              </CardContent>
+            </Card>
+          </TabsContent>
+        </Tabs>
       </div>
     </div>
   );
