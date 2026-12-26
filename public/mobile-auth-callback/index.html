@@ -114,31 +114,45 @@
         } catch (e) {}
       }
 
-      // Mode 2: Returning from Supabase/Google OAuth with tokens or PKCE code.
+      // Mode 2: Returning from Supabase/Google OAuth or email verification with tokens or PKCE code.
       try {
         localStorage.removeItem(PENDING_KEY);
       } catch (e) {}
 
-      var search = window.location.search || "";
-      var hash = window.location.hash || "";
-      var deepLink = APP_SCHEME + "://auth-callback" + search + hash;
+      // Merge both query params and #hash params into a single query string so Android intent://
+      // preserves access_token & refresh_token (intent:// treats '#' as the start of #Intent;...)
+      var mergedParams = new URLSearchParams(window.location.search || "");
+      var rawHash = window.location.hash ? window.location.hash.replace(/^#/, "") : "";
+      if (rawHash) {
+        var hashParams = new URLSearchParams(rawHash);
+        hashParams.forEach(function (value, key) {
+          if (!mergedParams.has(key)) {
+            mergedParams.set(key, value);
+          }
+        });
+      }
+      var queryString = mergedParams.toString();
+      var suffix = queryString ? "?" + queryString : "";
+
+      var deepLink = APP_SCHEME + "://auth-callback" + suffix;
       var intentLink =
         "intent://auth-callback" +
-        search +
+        suffix +
         "#Intent;scheme=" +
         APP_SCHEME +
         ";package=" +
         APP_SCHEME +
-        ";end" +
-        (hash ? "" : "");
+        ";end";
 
-      // Preserve hash tokens accurately with direct custom scheme link
+      var isAndroid = /android/i.test(navigator.userAgent || "");
+      var targetLink = isAndroid ? intentLink : deepLink;
+
       var btn = document.getElementById("open-btn");
       var hint = document.getElementById("hint");
-      btn.setAttribute("href", deepLink);
+      btn.setAttribute("href", targetLink);
 
       // Attempt automatic return into the Android app immediately
-      window.location.replace(deepLink);
+      window.location.replace(targetLink);
 
       // Show fallback button after a brief moment in case the browser requires a tap
       setTimeout(function () {

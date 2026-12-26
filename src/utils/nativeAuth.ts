@@ -20,12 +20,12 @@ export function getAuthRedirectUrl(webPath: string): string {
 }
 
 /**
- * Initiates Google OAuth sign-in.
+ * Initiates Google OAuth sign-in / sign-up.
  * - On web: uses standard browser redirect to window.location.origin + returnTo.
- * - On native Android (Capacitor): opens Google OAuth in a Chrome Custom Tab via
- *   our https://www.venobot.com.ng/mobile-auth-callback bridge so that even if
- *   Supabase redirects to the website origin, the browser hands tokens straight
- *   back into com.ng.venobot.app://auth-callback inside the Android app.
+ * - On native Android (Capacitor): opens Google OAuth in a Chrome Custom Tab with
+ *   redirectTo = com.ng.venobot.app://auth-callback (whitelisted on Supabase Auth)
+ *   so Supabase issues an HTTP 302 redirect directly back into the Veno Android app
+ *   without ever landing on the website!
  */
 export async function signInWithGoogle(returnTo: string = '/cbt'): Promise<{ error: Error | null }> {
   if (!Capacitor.isNativePlatform()) {
@@ -45,7 +45,7 @@ export async function signInWithGoogle(returnTo: string = '/cbt'): Promise<{ err
     const { data, error } = await supabase.auth.signInWithOAuth({
       provider: 'google',
       options: {
-        redirectTo: WEB_MOBILE_AUTH_BRIDGE_URL,
+        redirectTo: NATIVE_OAUTH_REDIRECT_URL,
         skipBrowserRedirect: true,
         queryParams: {
           access_type: 'offline',
@@ -62,12 +62,8 @@ export async function signInWithGoogle(returnTo: string = '/cbt'): Promise<{ err
       return { error: new Error('Unable to start Google sign-in. Please try again.') };
     }
 
-    // Start via our mobile-auth-callback bridge on www.venobot.com.ng so
-    // the browser marks this login as originating from the Android app.
-    const bridgeStartUrl = `${WEB_MOBILE_AUTH_BRIDGE_URL}?start=${encodeURIComponent(data.url)}`;
-
     await Browser.open({
-      url: bridgeStartUrl,
+      url: data.url,
       presentationStyle: 'popover',
     });
 
@@ -149,7 +145,7 @@ export async function handleNativeAuthCallbackUrl(rawUrl: string): Promise<boole
     toast.success('Signed in with Google!');
 
     const currentPath = window.location.pathname;
-    if (currentPath !== savedReturnTo && !['/auth', '/signup', '/pwa/auth'].includes(currentPath)) {
+    if (currentPath !== savedReturnTo) {
       window.location.assign(savedReturnTo);
     }
 
