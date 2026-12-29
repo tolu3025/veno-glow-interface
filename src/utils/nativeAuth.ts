@@ -27,7 +27,7 @@ export function getAuthRedirectUrl(webPath: string): string {
  *   so Supabase issues an HTTP 302 redirect directly back into the Veno Android app
  *   without ever landing on the website!
  */
-export async function signInWithGoogle(returnTo: string = '/cbt'): Promise<{ error: Error | null }> {
+export async function signInWithGoogle(returnTo: string = '/'): Promise<{ error: Error | null }> {
   if (!Capacitor.isNativePlatform()) {
     const redirectUrl = `${window.location.origin}${returnTo}`;
     const { error } = await supabase.auth.signInWithOAuth({
@@ -140,7 +140,7 @@ export async function handleNativeAuthCallbackUrl(rawUrl: string): Promise<boole
       return false;
     }
 
-    const savedReturnTo = localStorage.getItem(RETURN_TO_STORAGE_KEY) || '/cbt';
+    const savedReturnTo = localStorage.getItem(RETURN_TO_STORAGE_KEY) || '/';
     localStorage.removeItem(RETURN_TO_STORAGE_KEY);
     toast.success('Signed in with Google!');
 

@@ -5,7 +5,7 @@ import '@fortawesome/fontawesome-free/css/all.min.css';
 import App from './App.tsx';
 import './index.css';
 
-const APP_VERSION = '1.0.16';
+const APP_VERSION = '1.0.17';
 console.log(`Veno App Version: ${APP_VERSION}`);
 
 // Force installed PWAs on web to pull the latest service worker & UI immediately

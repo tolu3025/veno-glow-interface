@@ -16,6 +16,7 @@ import { InstallPrompt } from "@/components/pwa/InstallPrompt";
 import { initNativeAndroid } from "@/utils/nativeAndroid";
 import AdminSetup from "@/components/AdminSetup";
 import Index from "./pages/Index";
+import { AuthenticatedHome } from "@/components/home/AuthenticatedHome";
 import CbtPage from "./pages/cbt/index";
 import CreateTest from "./pages/cbt/CreateTest";
 import AiCreateTest from "./pages/cbt/AiCreateTest";
@@ -104,8 +105,14 @@ const queryClient = new QueryClient({
   },
 });
 
-// Unified root component so website and installed app share the exact same experience
+// Unified root component: logged-in users see the exact same live App Dashboard Home
+// on BOTH website and Android app; guests see the public landing page.
 const PWARootRedirect: React.FC = () => {
+  const { user, isLoading } = useAuth();
+  if (isLoading) return null;
+  if (user) {
+    return <AuthenticatedHome />;
+  }
   return <Index />;
 };
 
@@ -180,7 +187,7 @@ const AppRoutes = () => {
       <Routes>
         {/* Legacy PWA Routes -> redirect to the unified web/app experience */}
         <Route path="/pwa/auth" element={<Navigate to="/auth" replace />} />
-        <Route path="/pwa/home" element={<Navigate to="/cbt" replace />} />
+        <Route path="/pwa/home" element={<Navigate to="/" replace />} />
         
         <Route path="/auth" element={<AuthPage />} />
         <Route path="/signup" element={<AuthPage initialMode="signup" />} />

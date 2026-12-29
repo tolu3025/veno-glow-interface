@@ -43,8 +43,8 @@ const AuthPage: React.FC<AuthPageProps> = ({ initialMode = 'login' }) => {
   const location = useLocation();
   const { user } = useAuth();
 
-  // Get the return URL from query params or location state
-  const returnTo = searchParams.get('returnTo') || location.state?.from?.pathname || '/cbt';
+  // Get the return URL from query params or location state; default to unified Home Dashboard (/)
+  const returnTo = searchParams.get('returnTo') || location.state?.from?.pathname || '/';
 
   useEffect(() => {
     if (user) {
