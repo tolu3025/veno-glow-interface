@@ -1,4 +1,5 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
+import { callOpenRouterKimi, extractJsonString } from "../_shared/openrouter.ts";
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -11,11 +12,6 @@ serve(async (req) => {
   }
 
   try {
-    const OPENAI_API_KEY = Deno.env.get('OPENAI_API_KEY') || Deno.env.get('OPENAI_API_KEY1');
-    if (!OPENAI_API_KEY) {
-      throw new Error('OpenAI API key not configured');
-    }
-
     const { questions } = await req.json();
     if (!questions || !Array.isArray(questions) || questions.length === 0) {
       throw new Error('Questions array is required');
@@ -55,36 +51,27 @@ Rules:
 
 Return a JSON object where keys are question numbers (like "1", "2") and values are the explanation strings. Return ONLY valid JSON, no markdown.`;
 
-      const response = await fetch('https://api.openai.com/v1/chat/completions', {
-        method: 'POST',
-        headers: {
-          'Authorization': `Bearer ${OPENAI_API_KEY}`,
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          model: 'gpt-4.1-2025-04-14',
+      let data;
+      try {
+        const { response } = await callOpenRouterKimi({
           messages: [
             { role: 'system', content: systemPrompt },
             { role: 'user', content: prompt },
           ],
           temperature: 0.3,
-          response_format: { type: 'json_object' },
-        }),
-      });
-
-      if (!response.ok) {
-        const errorText = await response.text();
-        console.error('OpenAI error:', errorText);
-        // Continue without explanations for this batch
+          jsonMode: true,
+        });
+        data = await response.json();
+      } catch (err) {
+        console.error('OpenRouter Kimi explanation batch error:', err);
         continue;
       }
 
-      const data = await response.json();
       const content = data.choices?.[0]?.message?.content;
       
       if (content) {
         try {
-          const parsed = JSON.parse(content);
+          const parsed = JSON.parse(extractJsonString(content));
           Object.entries(parsed).forEach(([key, value]) => {
             // Map batch-relative keys to absolute indices
             const relativeIndex = parseInt(key) - 1;

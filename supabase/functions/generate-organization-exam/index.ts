@@ -1,12 +1,11 @@
 import "https://deno.land/x/xhr@0.1.0/mod.ts";
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
+import { callOpenRouterKimi } from "../_shared/openrouter.ts";
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
   'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
 };
-
-const OPENAI_API_KEY = Deno.env.get('OPENAI_API_KEY') || Deno.env.get('OPENAI_API_KEY1');
 
 interface ExamGenerationRequest {
   subject: string;
@@ -119,10 +118,6 @@ serve(async (req) => {
   try {
     const { subject, academicLevel, curriculumType, questionCount, difficulty, topic } = await req.json() as ExamGenerationRequest;
 
-    if (!OPENAI_API_KEY) {
-      throw new Error('OPENAI_API_KEY is not configured');
-    }
-
     const levelDescription = academicLevelDescriptions[academicLevel] || academicLevel;
     const curriculumDescription = curriculumDescriptions[curriculumType] || curriculumType;
     const isMathSubject = isMathematicalSubject(subject);
@@ -222,42 +217,17 @@ Return the questions as a valid JSON array with this exact structure:
 The "answer" field should be the index (0-3) of the correct option.
 Return ONLY the JSON array, no additional text.`;
 
-    const response = await fetch('https://api.openai.com/v1/chat/completions', {
-      method: 'POST',
-      headers: {
-        'Authorization': `Bearer ${OPENAI_API_KEY}`,
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({
-        model: 'gpt-4.1-2025-04-14',
-        messages: [
-          { role: 'system', content: systemPrompt },
-          { role: 'user', content: userPrompt }
-        ],
-        temperature: 0.65,
-      }),
+    const { response, modelUsed } = await callOpenRouterKimi({
+      messages: [
+        { role: 'system', content: systemPrompt },
+        { role: 'user', content: userPrompt }
+      ],
+      temperature: 0.65,
+      maxTokens: Math.min(8000, Math.max(3500, questionCount * 320)),
     });
 
-    if (!response.ok) {
-      const errorText = await response.text();
-      console.error('AI Gateway error:', response.status, errorText);
-      
-      if (response.status === 429) {
-        return new Response(JSON.stringify({ error: 'Rate limit exceeded. Please try again later.' }), {
-          status: 429,
-          headers: { ...corsHeaders, 'Content-Type': 'application/json' },
-        });
-      }
-      if (response.status === 402) {
-        return new Response(JSON.stringify({ error: 'AI service credits exhausted.' }), {
-          status: 402,
-          headers: { ...corsHeaders, 'Content-Type': 'application/json' },
-        });
-      }
-      throw new Error(`AI Gateway error: ${response.status}`);
-    }
-
     const data = await response.json();
+    console.log(`Organization exam generated via ${modelUsed}`);
     const content = data.choices?.[0]?.message?.content;
 
     if (!content) {

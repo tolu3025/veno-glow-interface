@@ -1,4 +1,5 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
+import { callOpenRouterKimi } from "../_shared/openrouter.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -12,14 +13,6 @@ serve(async (req) => {
 
   try {
     const { messages, documentContext, imageContext } = await req.json();
-    
-    // Try both API key variations
-    const OPENAI_API_KEY = Deno.env.get("OPENAI_API_KEY") || Deno.env.get("OPENAI_API_KEY1");
-    
-    if (!OPENAI_API_KEY) {
-      console.error("OPENAI_API_KEY is not configured");
-      throw new Error("OPENAI_API_KEY is not configured");
-    }
 
     // Log incoming context for debugging
     console.log("Document context received:", documentContext ? `${documentContext.length} characters` : "none");
@@ -122,57 +115,28 @@ Image description: ${imageContext}`;
 
 Always be encouraging, thorough, and provide actionable learning insights. If the user has uploaded a document, always acknowledge it and work with its content.`;
 
-    console.log("Calling OpenAI API with model gpt-4o-mini");
+    console.log("Calling OpenRouter Kimi API (streaming)");
     console.log("System prompt length:", systemPrompt.length, "characters");
 
-    const response = await fetch("https://api.openai.com/v1/chat/completions", {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${OPENAI_API_KEY}`,
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({
-        model: "gpt-4o-mini",
-        messages: [
-          { role: "system", content: systemPrompt },
-          ...messages,
-        ],
-        stream: true,
-        max_tokens: 4000,
-      }),
+    const { response, modelUsed } = await callOpenRouterKimi({
+      messages: [
+        { role: "system", content: systemPrompt },
+        ...messages,
+      ],
+      stream: true,
+      maxTokens: 4000,
     });
 
-    if (!response.ok) {
-      const errorText = await response.text();
-      console.error("OpenAI API error:", response.status, errorText);
-      
-      if (response.status === 429) {
-        return new Response(JSON.stringify({ error: "Rate limit exceeded. Please try again later." }), {
-          status: 429,
-          headers: { ...corsHeaders, "Content-Type": "application/json" },
-        });
-      }
-      if (response.status === 401) {
-        return new Response(JSON.stringify({ error: "Invalid API key. Please check configuration." }), {
-          status: 401,
-          headers: { ...corsHeaders, "Content-Type": "application/json" },
-        });
-      }
-      return new Response(JSON.stringify({ error: "AI service error" }), {
-        status: 500,
-        headers: { ...corsHeaders, "Content-Type": "application/json" },
-      });
-    }
-
-    console.log("OpenAI API response received, streaming...");
+    console.log(`OpenRouter Kimi response received via ${modelUsed}, streaming...`);
 
     return new Response(response.body, {
       headers: { ...corsHeaders, "Content-Type": "text/event-stream" },
     });
-  } catch (error) {
+  } catch (error: any) {
     console.error("AI Study Assistant error:", error);
+    const status = typeof error?.status === "number" ? error.status : 500;
     return new Response(JSON.stringify({ error: error instanceof Error ? error.message : "Unknown error" }), {
-      status: 500,
+      status,
       headers: { ...corsHeaders, "Content-Type": "application/json" },
     });
   }

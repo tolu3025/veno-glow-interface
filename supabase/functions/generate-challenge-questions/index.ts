@@ -1,5 +1,6 @@
 import "https://deno.land/x/xhr@0.1.0/mod.ts";
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
+import { callOpenRouterKimi, extractJsonString } from "../_shared/openrouter.ts";
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -25,7 +26,8 @@ const VARIETY_LENSES = [
   'data interpretation, practical case studies, and cross-topic connections'
 ];
 
-const MODEL_CANDIDATES = ['gpt-4.1-2025-04-14', 'gpt-4.1', 'gpt-4o'];
+// OpenRouter Kimi models are configured via ../_shared/openrouter.ts
+// (defaults to moonshotai/kimi-k3.2-flash with fallback to kimi-k2.5 / kimi-k2.6)
 
 function isCalculationSubject(subject: string): boolean {
   const lowerSubject = subject.toLowerCase();
@@ -184,46 +186,19 @@ function buildVerifiedQuestion(raw: RawAIQuestion): ValidatedQuestion | null {
   };
 }
 
-async function callOpenAIWithFallback(
-  apiKey: string,
+async function callKimiForChallenge(
   messages: Array<{ role: string; content: string }>,
   temperature: number,
   maxTokens: number
 ) {
-  let lastError = 'Unknown OpenAI API error';
-
-  for (const model of MODEL_CANDIDATES) {
-    const response = await fetch('https://api.openai.com/v1/chat/completions', {
-      method: 'POST',
-      headers: {
-        'Authorization': `Bearer ${apiKey}`,
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({
-        model,
-        messages,
-        temperature,
-        max_tokens: maxTokens,
-        response_format: { type: 'json_object' },
-      }),
-    });
-
-    if (response.ok) {
-      const data = await response.json();
-      return { data, modelUsed: model };
-    }
-
-    const errorText = await response.text();
-    lastError = `${model} (${response.status}): ${errorText}`;
-    console.warn(`OpenAI call failed for ${model}:`, response.status, errorText);
-
-    // Retry next model candidate only on model-unavailable / 404 / 400 model errors
-    if (response.status !== 404 && response.status !== 400) {
-      throw new Error(`OpenAI API error: ${response.status}`);
-    }
-  }
-
-  throw new Error(lastError);
+  const { response, modelUsed } = await callOpenRouterKimi({
+    messages,
+    temperature,
+    maxTokens,
+    jsonMode: true,
+  });
+  const data = await response.json();
+  return { data, modelUsed };
 }
 
 serve(async (req) => {
@@ -250,11 +225,6 @@ serve(async (req) => {
     const difficulty = getDifficultyFromStreak(hostStreak || 0, is4MinMode, requestedDifficulty);
     const questionCount = getQuestionCount(durationSeconds || 120, requestedCount);
     const isCalculation = isCalculationSubject(cleanSubject);
-
-    const OPENAI_API_KEY = Deno.env.get('OPENAI_API_KEY') || Deno.env.get('OPENAI_API_KEY1');
-    if (!OPENAI_API_KEY) {
-      throw new Error('OPENAI_API_KEY is not configured');
-    }
 
     const sessionNonce = crypto.randomUUID().slice(0, 8);
     const currentYear = new Date().getUTCFullYear();
@@ -324,8 +294,7 @@ OUTPUT FORMAT — Return ONLY a valid JSON object matching this exact schema:
 
     const userPrompt = `Create ${questionCount} fresh, verified, high-accuracy ${difficulty}-level competitive quiz questions on "${cleanSubject}" (seed ${sessionNonce}). Every single question must have a verified correct_answer that agrees 100% with your workings and explanation.`;
 
-    const { data, modelUsed } = await callOpenAIWithFallback(
-      OPENAI_API_KEY,
+    const { data, modelUsed } = await callKimiForChallenge(
       [
         { role: 'system', content: systemPrompt },
         { role: 'user', content: userPrompt },
@@ -341,7 +310,7 @@ OUTPUT FORMAT — Return ONLY a valid JSON object matching this exact schema:
 
     let parsed: { questions?: RawAIQuestion[] } | RawAIQuestion[];
     try {
-      const cleanContent = content.replace(/```json\n?/g, '').replace(/```\n?/g, '').trim();
+      const cleanContent = extractJsonString(content);
       parsed = JSON.parse(cleanContent);
     } catch (parseErr) {
       console.error('Failed to parse AI JSON:', content.slice(0, 1000));

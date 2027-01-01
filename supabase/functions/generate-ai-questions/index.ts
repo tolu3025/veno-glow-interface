@@ -1,5 +1,6 @@
 import "https://deno.land/x/xhr@0.1.0/mod.ts";
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
+import { callOpenRouterKimi, extractJsonString } from "../_shared/openrouter.ts";
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -16,19 +17,6 @@ serve(async (req) => {
     
     const { subject, difficulty, count, topic, description } = await req.json();
     console.log(`Generating ${count} questions for ${subject}${topic ? ' - ' + topic : ''} at ${difficulty} level`);
-    
-    // Use OPENAI_API_KEY1 as that's what's configured in secrets
-    const openAIApiKey = Deno.env.get('OPENAI_API_KEY1');
-    if (!openAIApiKey) {
-      console.error('OpenAI API key not found');
-      return new Response(JSON.stringify({ 
-        error: 'OpenAI API key not configured',
-        questions: []
-      }), {
-        status: 400,
-        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
-      });
-    }
 
     // Check if this is a mathematical subject that needs LaTeX formatting
     const isMathematicalSubject = (subjectName: string) => {
@@ -191,42 +179,29 @@ Return ONLY valid JSON in this exact format:
 
 Generate exactly ${batchSize} questions.`;
 
-      console.log(`Making OpenAI API request for ${batchSize} questions`);
-      const response = await fetch('https://api.openai.com/v1/chat/completions', {
-        method: 'POST',
-        headers: {
-          'Authorization': `Bearer ${openAIApiKey}`,
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          model: 'gpt-4.1-2025-04-14',
-          messages: [
-{ 
-              role: 'system', 
-              content: `You are an expert Nigerian educator creating high-quality educational questions aligned with Nigerian curriculum standards (WAEC, NECO, JAMB). You MUST respond with valid JSON only. Use formal academic language appropriate for Nigerian educational institutions. ${shouldFormatMath ? 'CRITICAL MATH RULE: Format ALL math using \\\\( expression \\\\) for inline and \\\\[ expression \\\\] for display. ABSOLUTELY NEVER use dollar signs ($). NEVER use \\\\begin{} environments. Examples: \\\\(x^2\\\\), \\\\(\\\\frac{a}{b}\\\\), \\\\(\\\\sqrt{x}\\\\), \\\\(\\\\int f(x) dx\\\\).' : ''}` 
-            },
-            { role: 'user', content: prompt }
-          ],
-          temperature: 0.7,
-          max_tokens: batchSize > 30 ? 8000 : 4000,
-          response_format: { type: 'json_object' }
-        }),
+      console.log(`Making OpenRouter Kimi API request for ${batchSize} questions`);
+      const { response, modelUsed } = await callOpenRouterKimi({
+        messages: [
+          {
+            role: 'system',
+            content: `You are an expert Nigerian educator creating high-quality educational questions aligned with Nigerian curriculum standards (WAEC, NECO, JAMB). You MUST respond with valid JSON only. Use formal academic language appropriate for Nigerian educational institutions. ${shouldFormatMath ? 'CRITICAL MATH RULE: Format ALL math using \\\\( expression \\\\) for inline and \\\\[ expression \\\\] for display. ABSOLUTELY NEVER use dollar signs ($). NEVER use \\\\begin{} environments. Examples: \\\\(x^2\\\\), \\\\(\\\\frac{a}{b}\\\\), \\\\(\\\\sqrt{x}\\\\), \\\\(\\\\int f(x) dx\\\\).' : ''}`
+          },
+          { role: 'user', content: prompt }
+        ],
+        temperature: 0.7,
+        maxTokens: batchSize > 30 ? 8000 : 4000,
+        jsonMode: true,
       });
 
-      if (!response.ok) {
-        const errorText = await response.text();
-        console.error('OpenAI API error:', response.status, errorText);
-        throw new Error(`OpenAI API error: ${response.status}`);
-      }
-
       const data = await response.json();
+      console.log(`OpenRouter Kimi batch succeeded via ${modelUsed}`);
       
       if (!data.choices || !data.choices[0]) {
-        console.error('Invalid OpenAI response structure:', data);
-        throw new Error('Invalid response from OpenAI');
+        console.error('Invalid OpenRouter response structure:', data);
+        throw new Error('Invalid response from OpenRouter Kimi');
       }
 
-      const generatedContent = data.choices[0].message.content;
+      const generatedContent = extractJsonString(data.choices[0].message.content);
       
       // Parse the JSON response with robust error handling
       let questionsData;
